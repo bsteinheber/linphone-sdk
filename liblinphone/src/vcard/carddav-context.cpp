@@ -560,9 +560,12 @@ void CardDAVContext::vcardsFetched(const list<CardDAVResponse> &vCards) {
 	list<CardDAVResponse> vCardsToPull = vCards;
 	const list<shared_ptr<Friend>> &friends = friendList->getFriends();
 	list<shared_ptr<Friend>> friendsToRemove;
+
 	for (const auto &f : friends) {
-		lDebug() << "[CardDAV] Found friend [" << f->getName() << "] with eTag [" << f->getVcard()->getEtag() << "]";
 		shared_ptr<Vcard> vcard = f->getVcard();
+		const string etag = vcard ? vcard->getEtag() : "";
+
+		lDebug() << "[CardDAV] Found friend [" << f->getName() << "] with eTag [" << etag << "]";
 
 		const auto responseIt = find_if(vCardsToPull.cbegin(), vCardsToPull.cend(), [&](const auto &response) {
 			if (!vcard || vcard->getUrl().empty()) return false;
@@ -572,11 +575,10 @@ void CardDAVContext::vcardsFetched(const list<CardDAVResponse> &vCards) {
 			return Utils::endsWith(vcard->getUrl(), response.mUrl);
 		});
 		if (responseIt == vCardsToPull.cend()) {
-			lInfo() << "[CardDAV] Local friend [" << f->getName() << "] with eTag [" << f->getVcard()->getEtag()
+			lInfo() << "[CardDAV] Local friend [" << f->getName() << "] with eTag [" << etag
 			        << "] isn't in the remote vCard list, will be removed";
 			friendsToRemove.push_back(f);
 		} else {
-			const string etag = vcard->getEtag();
 			if (!etag.empty() && (etag == responseIt->mEtag)) {
 				lInfo() << "[CardDAV] Contact [" << f->getName() << "] is already up-to-date, do not ask server for it";
 				vCardsToPull.erase(responseIt);
@@ -586,8 +588,12 @@ void CardDAVContext::vcardsFetched(const list<CardDAVResponse> &vCards) {
 			}
 		}
 	}
+
 	for (auto f : friendsToRemove) {
-		lInfo() << "[CardDAV] Contact removed [" << f->getName() << "] with eTag [" << f->getVcard()->getEtag() << "]";
+		const shared_ptr<Vcard> vcard = f->getVcard();
+		const string etag = vcard ? vcard->getEtag() : "";
+
+		lInfo() << "[CardDAV] Contact removed [" << f->getName() << "] with eTag [" << etag << "]";
 		friendList->carddavRemoved(f);
 	}
 
@@ -683,6 +689,7 @@ void CardDAVContext::vcardsPulled(const list<CardDAVResponse> &vCards) {
 						if (oldFriendUid.empty() || newFriendUid.empty()) return false;
 						return oldFriendUid == newFriendUid;
 					});
+
 					if (friendIt != friends.cend()) {
 						shared_ptr<Friend> oldFriend = *friendIt;
 						newFriend->mStorageId = oldFriend->mStorageId;
@@ -692,14 +699,21 @@ void CardDAVContext::vcardsPulled(const list<CardDAVResponse> &vCards) {
 						newFriend->mPresenceReceived = oldFriend->mPresenceReceived;
 						newFriend->mFriendList = oldFriend->mFriendList;
 
-						lInfo() << "[CardDAV] Contact updated [" << newFriend->getName() << "] with eTag ["
-						        << newFriend->getVcard()->getEtag() << "]";
+						const shared_ptr<Vcard> newVcard = newFriend->getVcard();
+						const string newEtag = newVcard ? newVcard->getEtag() : "";
+
+						lInfo() << "[CardDAV] Contact updated [" << newFriend->getName() << "] with eTag [" << newEtag
+						        << "]";
 						friendList->carddavUpdated(newFriend, oldFriend);
 					} else {
-						lInfo() << "[CardDAV] Contact created [" << newFriend->getName() << "] with eTag ["
-						        << newFriend->getVcard()->getEtag() << "]";
+						const shared_ptr<Vcard> newVcard = newFriend->getVcard();
+						const string newEtag = newVcard ? newVcard->getEtag() : "";
+
+						lInfo() << "[CardDAV] Contact created [" << newFriend->getName() << "] with eTag [" << newEtag
+						        << "]";
 						friendList->carddavCreated(newFriend);
 					}
+
 				} else {
 					lError() << "[CardDAV] Couldn't create a friend from vCard";
 				}
