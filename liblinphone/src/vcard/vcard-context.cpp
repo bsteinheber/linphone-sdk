@@ -44,13 +44,57 @@ VcardContext *VcardContext::clone() const {
 
 // -----------------------------------------------------------------------------
 
+static bool shouldDropVcardLine(const string &line) {
+	return line.rfind("X-ALT-NOTE", 0) == 0 || line.rfind("OFFICE:", 0) == 0 ||
+	       line.rfind("X-FRITZOS-PRIORITY:", 0) == 0 || line.rfind("X-FRITZOS-RINGTONE:", 0) == 0;
+}
+
+static string normalizeVcard(const string &input) {
+	string output;
+	size_t pos = 0;
+	bool skipContinuation = false;
+
+	while (pos < input.size()) {
+		size_t end = input.find('\n', pos);
+		bool hasLf = end != string::npos;
+		size_t len = hasLf ? end - pos + 1 : input.size() - pos;
+
+		string line = input.substr(pos, len);
+		string check = line;
+
+		if (!check.empty() && check.back() == '\n') check.pop_back();
+		if (!check.empty() && check.back() == '\r') check.pop_back();
+
+		if (shouldDropVcardLine(check)) {
+			skipContinuation = true;
+		} else if (skipContinuation && !check.empty() && (check[0] == ' ' || check[0] == '\t')) {
+			// Skip folded continuation of a removed property.
+		} else {
+			skipContinuation = false;
+			output += line;
+		}
+
+		if (!hasLf) break;
+		pos = end + 1;
+	}
+
+	if (!output.empty() && output.back() != '\n') {
+		output += '\n';
+	}
+
+	return output;
+}
+
 shared_ptr<Vcard> VcardContext::getVcardFromBuffer(const string &buffer) const {
 	if (buffer.empty()) return nullptr;
-	shared_ptr<belcard::BelCard> belCard = mParser->parseOne(buffer);
+
+	const string normalizedBuffer = normalizeVcard(buffer);
+	shared_ptr<belcard::BelCard> belCard = mParser->parseOne(normalizedBuffer);
+
 	if (belCard) {
 		return Vcard::create(belCard);
 	} else {
-		lError() << "[vCard] Couldn't parse buffer " << buffer;
+		lError() << "[vCard] Couldn't parse buffer " << normalizedBuffer;
 		return nullptr;
 	}
 }
