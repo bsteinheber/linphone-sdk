@@ -49,6 +49,38 @@ static bool shouldDropVcardLine(const string &line) {
 	       line.rfind("X-FRITZOS-PRIORITY:", 0) == 0 || line.rfind("X-FRITZOS-RINGTONE:", 0) == 0;
 }
 
+static string normalizeAdrLine(const string &line) {
+	const size_t propertyStart = line.find('.') == string::npos ? 0 : line.find('.') + 1;
+	if (line.compare(propertyStart, 3, "ADR") != 0) return line;
+
+	const size_t propertyEnd = propertyStart + 3;
+	if (propertyEnd >= line.size() || (line[propertyEnd] != ';' && line[propertyEnd] != ':')) return line;
+
+	const size_t colon = line.find(':');
+	if (colon == string::npos) return line;
+
+	string result = line.substr(0, colon + 1);
+	bool escaped = false;
+
+	for (size_t i = colon + 1; i < line.size(); ++i) {
+		const char c = line[i];
+
+		if (c == ',' && !escaped) {
+			result += "\\,";
+		} else {
+			result += c;
+		}
+
+		if (c == '\\' && !escaped) {
+			escaped = true;
+		} else {
+			escaped = false;
+		}
+	}
+
+	return result;
+}
+
 static string normalizeVcard(const string &input) {
 	string output;
 	size_t pos = 0;
@@ -71,7 +103,7 @@ static string normalizeVcard(const string &input) {
 			// Skip folded continuation of a removed property.
 		} else {
 			skipContinuation = false;
-			output += line;
+			output += normalizeAdrLine(line);
 		}
 
 		if (!hasLf) break;
