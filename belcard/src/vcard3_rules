@@ -26,7 +26,7 @@ FN-VALUE = text-value
 
 N = [group "."] "N" *(";" N-PARAM) ":" N-VALUE
 N-PARAM = any-param
-N-VALUE = N-FN ";" N-GN ";" N-AN ";" N-prefixes ";" N-suffixes
+N-VALUE = N-FN [";" N-GN [";" N-AN [";" N-prefixes [";" N-suffixes]]]]
 N-FN = text-value
 N-GN = text-value
 N-AN = text-value
@@ -39,7 +39,7 @@ NICKNAME-VALUE = text-list
 
 PHOTO = [group "."] "PHOTO" *(";" PHOTO-PARAM) ":" PHOTO-VALUE
 PHOTO-PARAM = VALUE-param / "ENCODING=b" / TYPE-param
-PHOTO-VALUE = URI
+PHOTO-VALUE = URI / binary-value
 
 IMPP = [group "."] "IMPP" *(";" IMPP-PARAM) ":" IMPP-VALUE
 IMPP-PARAM = TYPE-param / any-param
@@ -47,11 +47,11 @@ IMPP-VALUE = URI
 
 BDAY = [group "."] "BDAY" *(";" BDAY-PARAM) ":" BDAY-VALUE
 BDAY-PARAM = VALUE-param
-BDAY-VALUE = date / date-time
+BDAY-VALUE = year "-" month "-" day / date / date-time
 
 ADR = [group "."] "ADR" *(";" ADR-PROP-PARAM) ":" ADR-VALUE
 ADR-PROP-PARAM = TYPE-param / any-param
-ADR-value = 6*(text-value ";") text-value
+ADR-value = text-value [";" text-value [";" text-value [";" text-value [";" text-value [";" text-value [";" text-value]]]]]]
 
 LABEL = [group "."] "LABEL" *(";" LABEL-PARAM) ":" LABEL-VALUE
 LABEL-PARAM = TYPE-param / any-param
@@ -62,7 +62,7 @@ TEL-PARAM = TYPE-param
 TEL-VALUE = text-value
 
 EMAIL = [group "."] "EMAIL" *(";" EMAIL-PARAM) ":" EMAIL-VALUE
-EMAIL-PARAM = TYPE-param
+EMAIL-PARAM = TYPE-param / any-param
 EMAIL-VALUE = text-value
 
 MAILER = [group "."] "MAILER" *(";" MAILER-PARAM) ":" MAILER-VALUE
@@ -108,7 +108,7 @@ PRODID-VALUE = text-value
 
 REV = [group "."] "REV" *(";" REV-PARAM) ":" REV-VALUE
 REV-PARAM = VALUE-param
-REV-VALUE = date-time / date
+REV-VALUE = year "-" month "-" day "T" hour ":" minute ":" second zone / date-time / date
 
 SORT-STRING = [group "."] "SORT-STRING" *(";" SORT-STRING-PARAM) ":" SORT-STRING-VALUE
 SORT-STRING-PARAM = any-param
@@ -124,7 +124,7 @@ UID-VALUE = URI / text-value
 
 URL = [group "."] "URL" *(";" URL-PARAM) ":" URL-VALUE
 URL-PARAM = TYPE-param
-URL-VALUE = URI
+URL-VALUE = URI / text-value
 
 CLASS = [group "."] "CLASS" *(";") ":" CLASS-VALUE
 CLASS-VALUE = "PUBLIC" / "PRIVATE" / "CONFIDENTIAL" / iana-token / x-name
@@ -168,7 +168,7 @@ param-name = (iana-token / x-name)
 param-value = param-value-component *("," param-value-component)
 param-value-component = *SAFE-CHAR /  (DQUOTE *QSAFE-CHAR DQUOTE)
 
-text-value = *(SAFE-CHAR / ":" / DQUOTE / ESCAPED-CHAR)
+text-value = *(ESCAPED-CHAR / SAFE-CHAR / ":" / DQUOTE)
 quoted-string = DQUOTE QSAFE-CHAR DQUOTE
 
 iana-token = 1*(ALPHA / DIGIT / "-")
