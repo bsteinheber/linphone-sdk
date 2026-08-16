@@ -51,6 +51,80 @@ static bool shouldDropVcardLine(const string &line) {
 
 
 
+static string getVcardField(const string &input, const string &name) {
+	const string key = name + ":";
+	size_t pos = 0;
+
+	while ((pos = input.find(key, pos)) != string::npos) {
+		if (pos == 0 || input[pos - 1] == '\n') {
+			const size_t start = pos + key.size();
+			const size_t end = input.find_first_of("\r\n", start);
+			return input.substr(start, end == string::npos ? string::npos : end - start);
+		}
+		++pos;
+	}
+
+	return "";
+}
+
+static string makeFullNameFromN(const string &n) {
+	if (n.empty()) return "";
+
+	const size_t separator = n.find(';');
+	if (separator == string::npos) return n;
+
+	const string family = n.substr(0, separator);
+
+	const size_t next = n.find(';', separator + 1);
+	const string given =
+	    n.substr(separator + 1, next == string::npos ? string::npos : next - separator - 1);
+
+	if (!given.empty() && !family.empty()) return given + " " + family;
+	if (!given.empty()) return given;
+
+	return family;
+}
+
+static string repairEmptyFullName(const string &input) {
+	size_t pos = 0;
+
+	while ((pos = input.find("FN:", pos)) != string::npos) {
+		if (pos != 0 && input[pos - 1] != '\n') {
+			pos += 3;
+			continue;
+		}
+
+		const size_t valueStart = pos + 3;
+		const size_t valueEnd = input.find_first_of("\r\n", valueStart);
+
+		if (valueEnd != valueStart) {
+			return input;
+		}
+
+		string replacement = makeFullNameFromN(getVcardField(input, "N"));
+
+		if (replacement.empty()) {
+			replacement = getVcardField(input, "ORG");
+			for (char &c : replacement) {
+				if (c == ';') c = ' ';
+			}
+		}
+
+		if (replacement.empty()) replacement = getVcardField(input, "SORT-STRING");
+		if (replacement.empty()) replacement = getVcardField(input, "TITLE");
+
+		if (replacement.empty()) return input;
+
+		string result = input;
+		result.insert(valueStart, replacement);
+		return result;
+	}
+
+	return input;
+}
+
+
+
 static string normalizeAdrLine(const string &line) {
 	const size_t colon = line.find(':');
 	if (colon == string::npos) return line;
@@ -129,7 +203,7 @@ static string normalizeVcard(const string &input) {
 shared_ptr<Vcard> VcardContext::getVcardFromBuffer(const string &buffer) const {
 	if (buffer.empty()) return nullptr;
 
-	const string normalizedBuffer = normalizeVcard(buffer);
+	const string normalizedBuffer = repairEmptyFullName(normalizeVcard(buffer));
 	shared_ptr<belcard::BelCard> belCard = mParser->parseOne(normalizedBuffer);
 
 	if (belCard) {
