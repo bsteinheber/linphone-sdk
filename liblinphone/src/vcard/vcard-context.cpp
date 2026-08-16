@@ -49,15 +49,24 @@ static bool shouldDropVcardLine(const string &line) {
 	       line.rfind("X-FRITZOS-PRIORITY:", 0) == 0 || line.rfind("X-FRITZOS-RINGTONE:", 0) == 0;
 }
 
+
+
 static string normalizeAdrLine(const string &line) {
-	const size_t propertyStart = line.find('.') == string::npos ? 0 : line.find('.') + 1;
-	if (line.compare(propertyStart, 3, "ADR") != 0) return line;
-
-	const size_t propertyEnd = propertyStart + 3;
-	if (propertyEnd >= line.size() || (line[propertyEnd] != ';' && line[propertyEnd] != ':')) return line;
-
 	const size_t colon = line.find(':');
 	if (colon == string::npos) return line;
+
+	const size_t semicolon = line.find(';');
+	const size_t propertyEnd =
+		(semicolon != string::npos && semicolon < colon) ? semicolon : colon;
+
+	const size_t dot = line.find('.');
+	const size_t propertyStart =
+		(dot != string::npos && dot < propertyEnd) ? dot + 1 : 0;
+
+	if (propertyEnd - propertyStart != 3 ||
+		line.compare(propertyStart, 3, "ADR") != 0) {
+		return line;
+	}
 
 	string result = line.substr(0, colon + 1);
 	bool escaped = false;
