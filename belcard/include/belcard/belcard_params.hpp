@@ -68,6 +68,15 @@ public:
 	BELCARD_PUBLIC BelCardValueParam(bool v3);
 };
 
+class BelCardEncodingParam : public BelCardParam {
+public:
+	BELCARD_PUBLIC static std::shared_ptr<BelCardEncodingParam> parse(const std::string &input, bool v3);
+	BELCARD_PUBLIC static void setHandlerAndCollectors(belr::Parser<std::shared_ptr<BelCardGeneric>> *parser,
+	                                                   bool v3 = false);
+
+	BELCARD_PUBLIC BelCardEncodingParam(bool v3);
+};
+
 class BelCardPrefParam : public BelCardParam {
 public:
 	BELCARD_PUBLIC static std::shared_ptr<BelCardPrefParam> parse(const std::string &input, bool v3);

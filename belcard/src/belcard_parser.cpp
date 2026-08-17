@@ -54,6 +54,7 @@ BelCardParser::BelCardParser(bool useVCard3Grammar) {
 	BelCardParam::setHandlerAndCollectors(_parser, _v3);
 	BelCardLabelParam::setHandlerAndCollectors(_parser, _v3);
 	BelCardValueParam::setHandlerAndCollectors(_parser, _v3);
+	BelCardEncodingParam::setHandlerAndCollectors(_parser, _v3);
 	BelCardPrefParam::setHandlerAndCollectors(_parser, _v3);
 	BelCardAlternativeIdParam::setHandlerAndCollectors(_parser, _v3);
 	BelCardParamIdParam::setHandlerAndCollectors(_parser, _v3);

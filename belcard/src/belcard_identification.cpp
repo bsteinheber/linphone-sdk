@@ -235,6 +235,7 @@ void BelCardPhoto::setHandlerAndCollectors(Parser<shared_ptr<BelCardGeneric>> *p
 		parser->setHandler("PHOTO", make_fn(BelCardGeneric::createV3<BelCardPhoto>))
 		    ->setCollector("group", make_sfn(&BelCardProperty::setGroup))
 		    ->setCollector("VALUE-param", make_sfn(&BelCardProperty::setValueParam))
+		    ->setCollector("ENCODING-param", make_sfn(&BelCardProperty::setEncodingParam))
 		    ->setCollector("TYPE-param", make_sfn(&BelCardProperty::setTypeParam))
 		    ->setCollector("PHOTO-value", make_sfn(&BelCardProperty::setValue));
 	} else {
