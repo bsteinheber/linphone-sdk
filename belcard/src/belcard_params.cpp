@@ -111,6 +111,23 @@ BelCardValueParam::BelCardValueParam(bool v3) : BelCardParam(v3) {
 	setName("VALUE");
 }
 
+shared_ptr<BelCardEncodingParam> BelCardEncodingParam::parse(const string &input, bool v3) {
+	return BelCardParam::parseParam<BelCardEncodingParam>("ENCODING-param", input, v3);
+}
+
+void BelCardEncodingParam::setHandlerAndCollectors(Parser<shared_ptr<BelCardGeneric>> *parser, bool v3) {
+	if (!v3) {
+		return;
+	}
+
+	parser->setHandler("ENCODING-param", make_fn(BelCardGeneric::createV3<BelCardEncodingParam>))
+	    ->setCollector("ENCODING-param-value", make_sfn(&BelCardEncodingParam::setValue));
+}
+
+BelCardEncodingParam::BelCardEncodingParam(bool v3) : BelCardParam(v3) {
+	setName("ENCODING");
+}
+
 shared_ptr<BelCardPrefParam> BelCardPrefParam::parse(const string &input, bool v3) {
 	return BelCardParam::parseParam<BelCardPrefParam>("PREF-param", input, v3);
 }

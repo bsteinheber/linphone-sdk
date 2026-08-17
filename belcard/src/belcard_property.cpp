@@ -88,6 +88,18 @@ const shared_ptr<BelCardValueParam> &BelCardProperty::getValueParam() const {
 	return _value_param;
 }
 
+void BelCardProperty::setEncodingParam(const shared_ptr<BelCardEncodingParam> &param) {
+	if (_encoding_param) {
+		removeParam(_encoding_param);
+	}
+	_encoding_param = param;
+	_params.push_back(_encoding_param);
+}
+
+const shared_ptr<BelCardEncodingParam> &BelCardProperty::getEncodingParam() const {
+	return _encoding_param;
+}
+
 void BelCardProperty::setPrefParam(const shared_ptr<BelCardPrefParam> &param) {
 	if (_pref_param) {
 		removeParam(_pref_param);

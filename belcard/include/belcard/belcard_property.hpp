@@ -39,6 +39,7 @@ protected:
 	std::string _value;
 	std::shared_ptr<BelCardLanguageParam> _lang_param;
 	std::shared_ptr<BelCardValueParam> _value_param;
+	std::shared_ptr<BelCardEncodingParam> _encoding_param;
 	std::shared_ptr<BelCardPrefParam> _pref_param;
 	std::shared_ptr<BelCardAlternativeIdParam> _altid_param;
 	std::shared_ptr<BelCardParamIdParam> _pid_param;
@@ -81,6 +82,9 @@ public:
 
 	BELCARD_PUBLIC virtual void setValueParam(const std::shared_ptr<BelCardValueParam> &param);
 	BELCARD_PUBLIC virtual const std::shared_ptr<BelCardValueParam> &getValueParam() const;
+
+	BELCARD_PUBLIC virtual void setEncodingParam(const std::shared_ptr<BelCardEncodingParam> &param);
+	BELCARD_PUBLIC virtual const std::shared_ptr<BelCardEncodingParam> &getEncodingParam() const;
 
 	BELCARD_PUBLIC virtual void setPrefParam(const std::shared_ptr<BelCardPrefParam> &param);
 	BELCARD_PUBLIC virtual const std::shared_ptr<BelCardPrefParam> &getPrefParam() const;

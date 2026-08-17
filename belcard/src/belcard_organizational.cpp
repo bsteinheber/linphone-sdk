@@ -88,6 +88,7 @@ void BelCardLogo::setHandlerAndCollectors(Parser<shared_ptr<BelCardGeneric>> *pa
 		    ->setCollector("group", make_sfn(&BelCardProperty::setGroup))
 		    ->setCollector("any-param", make_sfn(&BelCardProperty::addParam))
 		    ->setCollector("VALUE-param", make_sfn(&BelCardProperty::setValueParam))
+		    ->setCollector("ENCODING-param", make_sfn(&BelCardProperty::setEncodingParam))
 		    ->setCollector("TYPE-param", make_sfn(&BelCardProperty::setTypeParam))
 		    ->setCollector("LOGO-value", make_sfn(&BelCardProperty::setValue));
 	} else {

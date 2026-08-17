@@ -38,7 +38,7 @@ NICKNAME-PARAM = any-param
 NICKNAME-VALUE = text-list
 
 PHOTO = [group "."] "PHOTO" *(";" PHOTO-PARAM) ":" PHOTO-VALUE
-PHOTO-PARAM = VALUE-param / "ENCODING=b" / TYPE-param
+PHOTO-PARAM = VALUE-param / ENCODING-param / TYPE-param
 PHOTO-VALUE = URI / binary-value
 
 IMPP = [group "."] "IMPP" *(";" IMPP-PARAM) ":" IMPP-VALUE
@@ -84,7 +84,7 @@ ROLE-PARAM = any-param
 ROLE-VALUE = text-value
 
 LOGO = [group "."] "LOGO" *(";" LOGO-PARAM) ":" LOGO-VALUE
-LOGO-PARAM = VALUE-param / "ENCODING=b" / TYPE-param
+LOGO-PARAM = VALUE-param / ENCODING-param / TYPE-param
 LOGO-VALUE = URI
 
 AGENT = [group "."] "AGENT" *(";" AGENT-PARAM) ":" AGENT-VALUE
@@ -130,7 +130,7 @@ CLASS = [group "."] "CLASS" *(";") ":" CLASS-VALUE
 CLASS-VALUE = "PUBLIC" / "PRIVATE" / "CONFIDENTIAL" / iana-token / x-name
 
 KEY = [group "."] "KEY" *(";" KEY-PARAM) ":" KEY-VALUE
-KEY-PARAM = TYPE-param / "ENCODING=b" / VALUE-param
+KEY-PARAM = TYPE-param / ENCODING-param / VALUE-param
 KEY-VALUE = text-value / binary-value
 
 ; Kind isn't part of vCard 3.0 RFC...
@@ -139,6 +139,9 @@ KIND-param = VALUE-param / any-param
 KIND-value = "individual" / "group" / "org" / "location" / iana-token / x-name
 
 group = 1*(ALPHA / DIGIT / "-")
+
+ENCODING-param = "ENCODING=" ENCODING-param-value
+ENCODING-param-value = "b"
 
 VALUE-param = "VALUE=" VALUE-param-value
 VALUE-param-value = "uri"
