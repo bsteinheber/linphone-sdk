@@ -195,6 +195,16 @@ const char *linphone_vcard_get_photo(const LinphoneVcard *vCard) {
 	return L_STRING_TO_C(Vcard::toCpp(vCard)->getPhoto());
 }
 
+const char *linphone_vcard_get_photo_encoding(const LinphoneVcard *vCard) {
+	if (!vCard) return nullptr;
+	return L_STRING_TO_C(Vcard::toCpp(vCard)->getPhotoEncoding());
+}
+
+const char *linphone_vcard_get_photo_type(const LinphoneVcard *vCard) {
+	if (!vCard) return nullptr;
+	return L_STRING_TO_C(Vcard::toCpp(vCard)->getPhotoType());
+}
+
 bool_t linphone_vcard_generate_unique_id(LinphoneVcard *vCard) {
 	if (!vCard) return FALSE;
 	return Vcard::toCpp(vCard)->generateUniqueId();

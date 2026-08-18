@@ -268,6 +268,20 @@ const string &Vcard::getPhoto() const {
 	return (mBelCard->getPhotos().size() > 0) ? mBelCard->getPhotos().front()->getValue() : emptyString;
 }
 
+const string &Vcard::getPhotoEncoding() const {
+	if (mBelCard->getPhotos().empty()) return emptyString;
+
+	const auto &encoding = mBelCard->getPhotos().front()->getEncodingParam();
+	return encoding ? encoding->getValue() : emptyString;
+}
+
+const string &Vcard::getPhotoType() const {
+	if (mBelCard->getPhotos().empty()) return emptyString;
+
+	const auto &type = mBelCard->getPhotos().front()->getTypeParam();
+	return type ? type->getValue() : emptyString;
+}
+
 const list<shared_ptr<Address>> &Vcard::getSipAddresses() const {
 	if (mSipAddresses.mList.empty()) {
 		for (auto &impp : mBelCard->getImpp()) {
@@ -618,6 +632,14 @@ list<shared_ptr<FriendPhoneNumber>> Vcard::getPhoneNumbersWithLabel() const {
 }
 
 const string &Vcard::getPhoto() const {
+	return emptyString;
+}
+
+const string &Vcard::getPhotoEncoding() const {
+    return emptyString;
+}
+
+const string &Vcard::getPhotoType() const {
 	return emptyString;
 }
 

@@ -245,6 +245,21 @@ LINPHONE_PUBLIC void linphone_vcard_remove_photo(LinphoneVcard *vCard);
 LINPHONE_PUBLIC const char *linphone_vcard_get_photo(const LinphoneVcard *vCard);
 
 /**
+ * Returns the encoding of the first PHOTO property or NULL.
+ * @param vCard the #LinphoneVcard @notnil
+ * @return The picture encoding as string or NULL if none has been set. @maybenil
+ */
+
+LINPHONE_PUBLIC const char *linphone_vcard_get_photo_encoding(const LinphoneVcard *vCard);
+
+/**
+ * Returns the type of the first PHOTO property or NULL.
+ * @param vCard the #LinphoneVcard @notnil
+ * @return The picture type as string or NULL if none has been set. @maybenil
+ */
+LINPHONE_PUBLIC const char *linphone_vcard_get_photo_type(const LinphoneVcard *vCard);
+
+/**
  * Generates a random unique id for the vCard.
  * If is required to be able to synchronize the vCard with a CardDAV server
  * @param vCard the #LinphoneVcard @notnil
