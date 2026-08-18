@@ -79,6 +79,8 @@ public:
 	std::list<std::string> getPhoneNumbers() const;
 	std::list<std::shared_ptr<FriendPhoneNumber>> getPhoneNumbersWithLabel() const;
 	const std::string &getPhoto() const;
+	const std::string &getPhotoEncoding() const;
+	const std::string &getPhotoType() const;
 	const std::list<std::shared_ptr<Address>> &getSipAddresses() const;
 	std::list<std::string> getImppAddresses() const;
 	const std::string &getUid() const;
