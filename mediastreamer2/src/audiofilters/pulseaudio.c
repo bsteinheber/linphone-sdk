@@ -311,6 +311,10 @@ typedef struct _Stream {
 	int overflow_notifs;
 	MSTickerSynchronizer *ticker_synchronizer; // Only for record stream
 	uint64_t read_samples;                     // Only for record stream
+	/* Stream type as set on the originating MSSndCard by the upper layers (see ms_snd_card_set_stream_type()),
+	 * carried down to stream_connect() so it can be translated into a PulseAudio/PipeWire PA_PROP_MEDIA_ROLE
+	 * property. Defaults to MS_SND_CARD_STREAM_VOICE, matching MSSndCard's own zero-initialized default. */
+	MSSndCardStreamType sndCardStreamType;
 } Stream;
 
 static void stream_disconnect(Stream *s);
@@ -343,6 +347,7 @@ static Stream *stream_new(StreamType type, MSFilter *f) {
 	ms_flow_controlled_bufferizer_set_flow_control_interval_ms(&s->bufferizer, flow_control_interval);
 	s->dev = NULL;
 	s->init_volume = -1.0;
+	s->sndCardStreamType = MS_SND_CARD_STREAM_VOICE;
 	if (type == STREAM_TYPE_RECORD) {
 		s->ticker_synchronizer = ms_ticker_synchronizer_new();
 	}
@@ -407,6 +412,24 @@ static pa_volume_t scale_to_volume(double scale) {
 	return scale * PA_VOLUME_NORM;
 }
 
+/* Maps a mediastreamer2 MSSndCardStreamType to a PulseAudio/PipeWire PA_PROP_MEDIA_ROLE value.
+ * PA_PROP_MEDIA_ROLE (pulse/proplist.h) documents a closed set of role strings: "video", "music",
+ * "game", "event", "phone", "animation", "production", "a11y", "test". Only MS_SND_CARD_STREAM_VOICE
+ * has an unambiguous counterpart ("phone"), which is what a real telephony call stream needs so that
+ * role-based policies (e.g. ducking/pausing other applications' playback) can pick it up. RING, MEDIA
+ * and DTMF are intentionally left unmapped (returns NULL) rather than guessing a role for them. */
+static const char *media_role_from_snd_card_stream_type(MSSndCardStreamType type) {
+	switch (type) {
+		case MS_SND_CARD_STREAM_VOICE:
+			return "phone";
+		case MS_SND_CARD_STREAM_RING:
+		case MS_SND_CARD_STREAM_MEDIA:
+		case MS_SND_CARD_STREAM_DTMF:
+		default:
+			return NULL;
+	}
+}
+
 static bool_t stream_connect(Stream *s) {
 	int err;
 	pa_buffer_attr attr;
@@ -428,7 +451,16 @@ static bool_t stream_connect(Stream *s) {
 		volume_ptr = pa_cvolume_init(&volume);
 		pa_cvolume_set(&volume, s->sampleSpec.channels, value);
 	}
-	s->stream = pa_stream_new(the_pa_context, "phone", &s->sampleSpec, NULL);
+	{
+		const char *mediaRole = media_role_from_snd_card_stream_type(s->sndCardStreamType);
+		pa_proplist *proplist = pa_proplist_new();
+		if (mediaRole != NULL) pa_proplist_sets(proplist, PA_PROP_MEDIA_ROLE, mediaRole);
+		ms_message("pulseaudio: %s stream has MSSndCardStreamType=%d, setting PA_PROP_MEDIA_ROLE=%s",
+		           s->type == STREAM_TYPE_PLAYBACK ? "playback" : "record", s->sndCardStreamType,
+		           mediaRole != NULL ? mediaRole : "(none)");
+		s->stream = pa_stream_new_with_proplist(the_pa_context, "phone", &s->sampleSpec, NULL, proplist);
+		pa_proplist_free(proplist);
+	}
 	if (s->stream == NULL) {
 		pa_threaded_mainloop_unlock(the_pa_loop);
 		ms_error("fails to create PulseAudio stream");
@@ -843,6 +875,10 @@ static MSFilter *pulse_card_create_reader(MSSndCard *card) {
 	MSFilter *f = ms_factory_create_filter_from_desc(ms_snd_card_get_factory(card), &pulse_read_desc);
 	Stream *s = (Stream *)f->data;
 	s->dev = ms_strdup(card_data->pa_id_source); /* add pulse audio card id to connect the stream to the correct card */
+	/* Carry the stream type set by the upper layers on this MSSndCard (see ms_snd_card_set_stream_type(),
+	 * e.g. MS2AudioStream::render()) down to stream_connect(), so it can be reflected as a PulseAudio
+	 * PA_PROP_MEDIA_ROLE property. */
+	s->sndCardStreamType = ms_snd_card_get_stream_type(card);
 	return f;
 }
 
@@ -851,5 +887,9 @@ static MSFilter *pulse_card_create_writer(MSSndCard *card) {
 	MSFilter *f = ms_factory_create_filter_from_desc(ms_snd_card_get_factory(card), &pulse_write_desc);
 	Stream *s = (Stream *)f->data;
 	s->dev = ms_strdup(card_data->pa_id_sink); /* add pulse audio card id to connect the stream to the correct card */
+	/* Carry the stream type set by the upper layers on this MSSndCard (see ms_snd_card_set_stream_type(),
+	 * e.g. MS2AudioStream::render()) down to stream_connect(), so it can be reflected as a PulseAudio
+	 * PA_PROP_MEDIA_ROLE property. */
+	s->sndCardStreamType = ms_snd_card_get_stream_type(card);
 	return f;
 }
