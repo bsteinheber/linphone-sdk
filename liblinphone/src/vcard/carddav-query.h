@@ -76,6 +76,10 @@ public:
 	static std::shared_ptr<CardDAVQuery> createPutQuery(CardDAVContext *context, const std::shared_ptr<Vcard> &vcard);
 
 private:
+	// The vCard version requested from the server (RFC 6352 §10.4 address-data element), derived
+	// from the single [misc]/use_vcard_3.0 config flag (see carddav-query.cpp).
+	static std::string getRequestedVCardVersion(CardDAVContext *context);
+
 	CardDAVContext *mContext = nullptr;
 	Type mType;
 	std::string mUrl;
