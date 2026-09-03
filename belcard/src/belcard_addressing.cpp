@@ -129,7 +129,28 @@ void BelCardAddress::serialize(ostream &output) const {
 		output << ";" << (**it);
 	}
 	if (_v3) {
-		output << ":" << getValue() << "\r\n";
+		// getValue() holds the whole ADR-value as one flat, already-unescaped string: v3's
+		// ADR-VALUE grammar rule is bound to the generic setValue()/getValue() collector, not to
+		// per-component collectors like v4's ADR-pobox/-street/-... (or N's N-fn/-gn/-... below,
+		// via BelCardName::serialize()). Splitting it back into (at most) 7 pieces on its raw ';'
+		// separators and escaping each piece individually keeps the structural component
+		// separators unescaped - as ADR-value's grammar requires - while still escaping ',' and '\'
+		// within each component's content, so a parse/serialize/reparse cycle preserves the value.
+		// The 7th piece is left un-split (any further ';' within it is escaped as content, not
+		// treated as a separator), so this never emits more than 7 output components even if a
+		// component's original content held a literal ';' - RFC 2426 leaves that case
+		// underspecified in this flattened representation regardless.
+		output << ":";
+		const string &value = getValue();
+		size_t start = 0;
+		for (int component = 0; component < 7; component++) {
+			size_t end = (component < 6) ? value.find(';', start) : string::npos;
+			output << belcard_escape_string(value.substr(start, end - start));
+			if (end == string::npos) break;
+			output << ";";
+			start = end + 1;
+		}
+		output << "\r\n";
 	} else {
 		output << ":" << belcard_escape_string(getPostOfficeBox()) << ";" << belcard_escape_string(getExtendedAddress())
 		       << ";" << belcard_escape_string(getStreet()) << ";" << belcard_escape_string(getLocality()) << ";"
