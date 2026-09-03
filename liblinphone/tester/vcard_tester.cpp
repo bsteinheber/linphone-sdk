@@ -31,6 +31,8 @@
 #include "linphone/core.h"
 #include "tester_utils.h"
 #include "vcard/carddav-context.h"
+#include "vcard/vcard-context.h"
+#include "vcard/vcard.h"
 
 #define CARDDAV_SERVER "http://dav.example.org/baikal/html/card.php"
 #define CARDDAV_SERVER_WITH_PORT "http://dav.example.org:80/baikal/html/card.php"
@@ -229,6 +231,176 @@ static void linphone_vcard_phone_numbers_and_sip_addresses(void) {
 	lf = NULL;
 	lvc = NULL;
 	linphone_core_manager_destroy(manager);
+}
+
+// The tests below use the C++ VcardContext API directly, instead of going
+// through a LinphoneCore's single, config-selected vCard grammar (Core
+// picks vCard 3.0 vs. 4.0 once at startup from [misc]/use_vcard_3.0). That
+// lets each test pick its own grammar independently, without needing a
+// dedicated rc file or fighting that startup timing.
+
+// Declared (not static) in vcard-context.cpp specifically so the
+// byte-fidelity test below can exercise the filter directly: a buffer with
+// no trailing newline at all fails to parse via the belcard parser
+// regardless of OFFICE (a pre-existing, unrelated belcard characteristic),
+// so going through VcardContext::getVcardFromBuffer() can't observe
+// whether the filter itself left such a buffer untouched.
+namespace LinphonePrivate {
+std::string dropUnsupportedOfficeProperty(const std::string &input);
+}
+
+// OFFICE is not a valid vCard property in any RFC (2425/2426 nor 6350), so
+// belcard's grammar has no rule for it and would otherwise reject the whole
+// vCard. VcardContext::getVcardFromBuffer() strips OFFICE lines before
+// parsing to work around real-world CardDAV sources that emit it anyway.
+static void carddav_vcard3_office_property_dropped(void) {
+	VcardContext ctx(true); // vCard 3.0 grammar (RFC 2425/2426), as used for CardDAV sync
+	std::shared_ptr<Vcard> vcard = ctx.getVcardFromBuffer("BEGIN:VCARD\r\n"
+	                                                      "VERSION:3.0\r\n"
+	                                                      "N:User;Test;;;\r\n"
+	                                                      "FN:Test User\r\n"
+	                                                      "OFFICE:Room 42\r\n"
+	                                                      "NOTE:Head Office phone hours are 9-5\r\n"
+	                                                      "TEL;TYPE=WORK:+49 1234 456456456\r\n"
+	                                                      "END:VCARD\r\n");
+
+	BC_ASSERT_PTR_NOT_NULL(vcard.get());
+	if (!vcard) return;
+
+	BC_ASSERT_STRING_EQUAL(vcard->getFullName().c_str(), "Test User");
+
+	const std::string &exported = vcard->asVcard4String();
+	// The OFFICE property itself must be gone...
+	BC_ASSERT_TRUE(exported.find("OFFICE:Room 42") == std::string::npos);
+	// ...but a property that merely contains the substring "Office" not at
+	// the start of the line must survive untouched - the filter matches on
+	// the property name, not anywhere in the line.
+	BC_ASSERT_TRUE(exported.find("Head Office phone hours are 9-5") != std::string::npos);
+	BC_ASSERT_TRUE(exported.find("+49 1234 456456456") != std::string::npos);
+}
+
+// Same as above, but with the OFFICE value folded across two physical lines
+// (RFC 2425 section 5.8.1 / RFC 6350 section 3.2: a CRLF followed by a
+// single space or tab continues the previous line). If the continuation
+// line weren't also dropped, its leftover leading space would corrupt the
+// following property line and the whole vCard would fail to parse.
+static void carddav_vcard3_folded_office_property_dropped(void) {
+	VcardContext ctx(true);
+	std::shared_ptr<Vcard> vcard =
+	    ctx.getVcardFromBuffer("BEGIN:VCARD\r\n"
+	                           "VERSION:3.0\r\n"
+	                           "N:User;Test;;;\r\n"
+	                           "FN:Test User\r\n"
+	                           "OFFICE:Room 42, Building A, second floor of the west wing near the\r\n"
+	                           " elevator\r\n"
+	                           "TEL;TYPE=WORK:+49 1234 456456456\r\n"
+	                           "END:VCARD\r\n");
+
+	BC_ASSERT_PTR_NOT_NULL(vcard.get());
+	if (!vcard) return;
+
+	BC_ASSERT_STRING_EQUAL(vcard->getFullName().c_str(), "Test User");
+
+	const std::string &exported = vcard->asVcard4String();
+	BC_ASSERT_TRUE(exported.find("OFFICE") == std::string::npos);
+	BC_ASSERT_TRUE(exported.find("elevator") == std::string::npos);
+	BC_ASSERT_TRUE(exported.find("+49 1234 456456456") != std::string::npos);
+}
+
+// Same as above, but with the continuation line starting with a tab
+// instead of a space - RFC 2425/6350 folding allows either.
+static void carddav_vcard3_tab_folded_office_property_dropped(void) {
+	VcardContext ctx(true);
+	std::shared_ptr<Vcard> vcard =
+	    ctx.getVcardFromBuffer("BEGIN:VCARD\r\n"
+	                           "VERSION:3.0\r\n"
+	                           "N:User;Test;;;\r\n"
+	                           "FN:Test User\r\n"
+	                           "OFFICE:Room 42, Building A, second floor of the west wing near the\r\n"
+	                           "\televator\r\n"
+	                           "TEL;TYPE=WORK:+49 1234 456456456\r\n"
+	                           "END:VCARD\r\n");
+
+	BC_ASSERT_PTR_NOT_NULL(vcard.get());
+	if (!vcard) return;
+
+	BC_ASSERT_STRING_EQUAL(vcard->getFullName().c_str(), "Test User");
+
+	const std::string &exported = vcard->asVcard4String();
+	BC_ASSERT_TRUE(exported.find("OFFICE") == std::string::npos);
+	BC_ASSERT_TRUE(exported.find("elevator") == std::string::npos);
+	BC_ASSERT_TRUE(exported.find("+49 1234 456456456") != std::string::npos);
+}
+
+// Byte-fidelity regression: a buffer with no OFFICE property at all, and no
+// trailing newline, must come out of the filter completely unchanged - not
+// even a synthetic newline appended for it. Checked directly against
+// dropUnsupportedOfficeProperty()'s output (see its declaration above for
+// why): the belcard parser itself already refuses any buffer with no
+// trailing newline at all, regardless of OFFICE, so this can't be observed
+// through VcardContext::getVcardFromBuffer()/parseOne() - both would fail
+// either way, telling us nothing about whether the filter altered the
+// buffer.
+static void carddav_vcard3_office_filter_preserves_buffer_without_trailing_newline(void) {
+	const std::string input = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:User;Test;;;\r\nFN:Test User\r\nEND:VCARD";
+	const std::string output = LinphonePrivate::dropUnsupportedOfficeProperty(input);
+	BC_ASSERT_TRUE(output == input);
+}
+
+// Regression check: the OFFICE-only workaround must never drop a valid
+// X-* extension property. This deliberately uses the *v4* grammar (false
+// below) rather than v3: v3 gains X-PROPERTY support only via the separate
+// fix/belcard-vcard3-x-property branch, which this branch intentionally
+// does not depend on, while v4 already supports X-PROPERTY unconditionally
+// on plain release/5.5 (see belcard_property.cpp's `if (!v3) { ... }`
+// X-PROPERTY wiring). VcardContext::getVcardFromBuffer() runs the OFFICE
+// filter unconditionally regardless of which grammar mParser was built
+// with, so this exercises the exact same code path as the v3 tests above.
+static void carddav_vcard4_office_workaround_preserves_x_properties(void) {
+	VcardContext ctx(false); // vCard 4.0 grammar
+	std::shared_ptr<Vcard> vcard = ctx.getVcardFromBuffer("BEGIN:VCARD\r\n"
+	                                                      "VERSION:4.0\r\n"
+	                                                      "FN:Test User\r\n"
+	                                                      "OFFICE:Room 42\r\n"
+	                                                      "X-LINPHONE-STARRED:1\r\n"
+	                                                      "END:VCARD\r\n");
+
+	BC_ASSERT_PTR_NOT_NULL(vcard.get());
+	if (!vcard) return;
+
+	std::list<std::string> starred = vcard->getExtendedPropertiesValuesByName("X-LINPHONE-STARRED");
+	BC_ASSERT_EQUAL((int)starred.size(), 1, int, "%d");
+	if (!starred.empty()) BC_ASSERT_STRING_EQUAL(starred.front().c_str(), "1");
+
+	const std::string &exported = vcard->asVcard4String();
+	BC_ASSERT_TRUE(exported.find("OFFICE") == std::string::npos);
+	BC_ASSERT_TRUE(exported.find("X-LINPHONE-STARRED") != std::string::npos);
+}
+
+// Integration check (test/carddav-split-integration only, not part of any individual split branch):
+// a single vCard 3.0 buffer combining both problems these two independent branches each fix on their
+// own - an OFFICE property (fix/carddav-vcard3-office-workaround) and an ADR value with a raw,
+// unescaped comma (fix/vcard3-escaped-comma-in-adr) - must still import correctly once both fixes
+// run in sequence via VcardContext::getVcardFromBuffer(). Real, anonymized mailbox.org/Open-Xchange
+// ADR line (7 components, so independent of the separately-fixed component-count grammar rule).
+static void carddav_vcard3_office_and_unescaped_adr_comma_together(void) {
+	VcardContext ctx(true); // vCard 3.0 grammar (RFC 2425/2426), as used for CardDAV sync
+	std::shared_ptr<Vcard> vcard = ctx.getVcardFromBuffer("BEGIN:VCARD\r\n"
+	                                                      "VERSION:3.0\r\n"
+	                                                      "N:Steinheber;Stefan;;;\r\n"
+	                                                      "FN:Stefan Steinheber\r\n"
+	                                                      "OFFICE:Room 42\r\n"
+	                                                      "ADR;TYPE=home:;;Schweglerstr. 15, Tür 21;Wien;;1150;Österreich\r\n"
+	                                                      "END:VCARD\r\n");
+
+	BC_ASSERT_PTR_NOT_NULL(vcard.get());
+	if (!vcard) return;
+
+	BC_ASSERT_STRING_EQUAL(vcard->getFullName().c_str(), "Stefan Steinheber");
+
+	const std::string &exported = vcard->asVcard4String();
+	BC_ASSERT_TRUE(exported.find("OFFICE:Room 42") == std::string::npos);
+	BC_ASSERT_TRUE(exported.find("Schweglerstr") != std::string::npos);
 }
 
 static void linphone_vcard_local_photo_to_base_64(void) {
@@ -1496,6 +1668,21 @@ static test_t vcard_tests[] = {
     TEST_NO_TAG("Import a lot of friends from vCards", linphone_vcard_import_a_lot_of_friends_test),
     TEST_NO_TAG("vCard creation for existing friends", linphone_vcard_update_existing_friends_test),
     TEST_NO_TAG("vCard phone numbers and SIP addresses", linphone_vcard_phone_numbers_and_sip_addresses),
+    TEST_ONE_TAG("CardDAV vCard 3.0 OFFICE property dropped", carddav_vcard3_office_property_dropped, "CardDAV"),
+    TEST_ONE_TAG(
+        "CardDAV vCard 3.0 folded OFFICE property dropped", carddav_vcard3_folded_office_property_dropped, "CardDAV"),
+    TEST_ONE_TAG("CardDAV vCard 3.0 tab-folded OFFICE property dropped",
+                 carddav_vcard3_tab_folded_office_property_dropped,
+                 "CardDAV"),
+    TEST_ONE_TAG("CardDAV OFFICE filter preserves buffer without trailing newline",
+                 carddav_vcard3_office_filter_preserves_buffer_without_trailing_newline,
+                 "CardDAV"),
+    TEST_ONE_TAG("CardDAV OFFICE workaround preserves X-properties",
+                 carddav_vcard4_office_workaround_preserves_x_properties,
+                 "CardDAV"),
+    TEST_ONE_TAG("CardDAV OFFICE property and unescaped ADR comma together",
+                 carddav_vcard3_office_and_unescaped_adr_comma_together,
+                 "CardDAV"),
     TEST_NO_TAG("vCard with local photo file to base64", linphone_vcard_local_photo_to_base_64),
     TEST_NO_TAG("vCard 3.0 ADR unescaped comma normalization",
                 linphone_vcard_v3_adr_unescaped_comma_normalization),
