@@ -23,7 +23,9 @@
 #include "carddav-context.h"
 #include "carddav-query.h"
 #include "carddav-response.h"
+#include "core/core.h"
 #include "friend/friend-list.h"
+#include "private.h" // For LinphoneCore::config access, see friend-list.cpp
 #include "vcard.h"
 
 // =============================================================================
@@ -31,6 +33,19 @@
 using namespace std;
 
 LINPHONE_BEGIN_NAMESPACE
+
+// Mirrors the single [misc]/use_vcard_3.0 flag (also read once at Core startup to pick the
+// belcard grammar, see linphonecore.c) so there is only one place controlling vCard 3.0 vs 4.0.
+// Most CardDAV servers (this app has mainly been tested/patched against Open-Xchange/mailbox.org)
+// return their native representation regardless of what is requested here, but the RFC 6352 §10.4
+// address-data element still allows asking for a specific version, so we pass it along too.
+string CardDAVQuery::getRequestedVCardVersion(CardDAVContext *context) {
+	auto core = context->getCore();
+	if (!core) return "3.0";
+	LinphoneCore *lc = core->getCCore();
+	bool_t useVcard3 = linphone_config_get_bool(lc->config, "misc", "use_vcard_3.0", FALSE);
+	return useVcard3 ? "3.0" : "4.0";
+}
 
 string CardDavPropFilter::toXmlString() const {
 	ostringstream ss;
@@ -83,10 +98,12 @@ shared_ptr<CardDAVQuery> CardDAVQuery::createAddressbookMultigetQuery(CardDAVCon
 	query->mMethod = "REPORT";
 	query->mUrl = context->mSyncUri;
 	query->mType = Type::AddressbookMultiget;
+	string vcardVersion = CardDAVQuery::getRequestedVCardVersion(context);
 	stringstream ssBody;
 	ssBody << "<card:addressbook-multiget xmlns:d=\"DAV:\" "
 	          "xmlns:card=\"urn:ietf:params:xml:ns:carddav\"><d:prop><d:getetag "
-	          "/><card:address-data content-type='text/vcard' version='4.0'/></d:prop>";
+	          "/><card:address-data content-type='text/vcard' version='"
+	       << vcardVersion << "'/></d:prop>";
 	for (const auto &response : list)
 		ssBody << "<d:href>" << response.mUrl << "</d:href>";
 	ssBody << "</card:addressbook-multiget>";
