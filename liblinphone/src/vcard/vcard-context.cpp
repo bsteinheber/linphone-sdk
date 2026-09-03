@@ -44,13 +44,66 @@ VcardContext *VcardContext::clone() const {
 
 // -----------------------------------------------------------------------------
 
+// True if `line` (a single line of a raw vCard buffer, without its line
+// terminator) starts an OFFICE property. OFFICE is not a valid vCard
+// property in RFC 2425/2426 (vCard 3.0) nor RFC 6350 (vCard 4.0), so
+// belcard's grammar has no rule for it and rejects the whole vCard outright
+// if one is present - some real-world CardDAV sources emit it regardless.
+static bool isOfficePropertyLine(const string &line) {
+	return line.rfind("OFFICE:", 0) == 0;
+}
+
+// Strips OFFICE property lines - including any of their folded continuation
+// lines (RFC 2425 section 5.8.1 / RFC 6350 section 3.2: a line starting
+// with a space or tab continues the previous property) - from a raw vCard
+// buffer before it's handed to the belcard parser, which would otherwise
+// fail to parse the whole vCard because of that one unsupported property.
+// Every other byte of the input, including its original line terminators
+// (or lack thereof), is preserved exactly - this only ever removes bytes,
+// never adds any. Deliberately not `static`: declared directly in
+// vcard_tester.cpp so tests can exercise it without going through the
+// belcard parser, which fails on any buffer with no trailing newline at
+// all regardless of OFFICE, unrelated to this filter.
+string dropUnsupportedOfficeProperty(const string &input) {
+	string output;
+	size_t pos = 0;
+	bool skipContinuation = false;
+
+	while (pos < input.size()) {
+		size_t end = input.find('\n', pos);
+		bool hasLf = end != string::npos;
+		size_t len = hasLf ? end - pos + 1 : input.size() - pos;
+
+		string line = input.substr(pos, len);
+		string trimmed = line;
+
+		if (!trimmed.empty() && trimmed.back() == '\n') trimmed.pop_back();
+		if (!trimmed.empty() && trimmed.back() == '\r') trimmed.pop_back();
+
+		if (isOfficePropertyLine(trimmed)) {
+			skipContinuation = true;
+		} else if (skipContinuation && !trimmed.empty() && (trimmed[0] == ' ' || trimmed[0] == '\t')) {
+			// Folded continuation line of a dropped OFFICE property - drop it too.
+		} else {
+			skipContinuation = false;
+			output += line;
+		}
+
+		if (!hasLf) break;
+		pos = end + 1;
+	}
+
+	return output;
+}
+
 shared_ptr<Vcard> VcardContext::getVcardFromBuffer(const string &buffer) const {
 	if (buffer.empty()) return nullptr;
-	shared_ptr<belcard::BelCard> belCard = mParser->parseOne(buffer);
+	const string filteredBuffer = dropUnsupportedOfficeProperty(buffer);
+	shared_ptr<belcard::BelCard> belCard = mParser->parseOne(filteredBuffer);
 	if (belCard) {
 		return Vcard::create(belCard);
 	} else {
-		lError() << "[vCard] Couldn't parse buffer " << buffer;
+		lError() << "[vCard] Couldn't parse buffer " << filteredBuffer;
 		return nullptr;
 	}
 }
