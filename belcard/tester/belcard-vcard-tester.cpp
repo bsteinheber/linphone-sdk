@@ -243,6 +243,102 @@ static void vcard4_parsing_of_vcard3_file(void) {
 	delete (parser);
 }
 
+static string buildAdrTestVcard(const string &adrLine) {
+	return "BEGIN:VCARD\r\n"
+	       "VERSION:3.0\r\n"
+	       "N:Test;User;;;\r\n"
+	       "FN:Test User\r\n" +
+	       adrLine + "\r\n" + "END:VCARD\r\n";
+}
+
+// vCard 3.0 ADR-value component count: RFC 2426 §4 defines
+// "adr-value = 0*6(text-value \";\") text-value", i.e. 1 to 7 components, with trailing components
+// allowed to be omitted entirely rather than left as empty fields. belcard's vcard3_rules previously
+// required a minimum of 7 components ("6*(text-value \";\") text-value"), rejecting any vCard 3.0 ADR
+// with fewer - which is the majority of real-world CardDAV addresses (mailbox.org/Open-Xchange
+// sample: 147 of 196 ADR lines had fewer than 7 components).
+//
+// These build a full vCard and use a fresh BelCardParser(true), like vcard3_parsing() above, rather
+// than BelCardAddress::parse()/test_property(): BelCardParser::getInstance() is a process-wide
+// singleton that locks to whichever v3-ness its first caller anywhere in the test binary requested,
+// so a property-level test_property(..., true) call can silently run against the 4.0 grammar
+// depending on suite order. Constructing the parser directly avoids that.
+
+static void adr_v3_component_count_single(void) {
+	// The minimal valid ADR-value: no separators at all.
+	string vcard = buildAdrTestVcard("ADR;TYPE=home:Streetonly");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getAddresses().size(), 1, unsigned int, "%u");
+		BC_ASSERT_EQUAL(belCard->getAddresses().front()->getValue().compare("Streetonly"), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void adr_v3_component_count_below_seven(void) {
+	// Real, anonymized mailbox.org/Open-Xchange CardDAV address: only 4 of the 7 components are
+	// present (PO box, extended address, region and country are omitted, not left empty).
+	string vcard = buildAdrTestVcard("ADR;TYPE=WORK,PREF:;;Musterstr. 1;Musterstadt");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getAddresses().size(), 1, unsigned int, "%u");
+		BC_ASSERT_EQUAL(belCard->getAddresses().front()->getValue().compare(";;Musterstr. 1;Musterstadt"), 0, int,
+		                 "%d");
+	}
+	delete (parser);
+}
+
+static void adr_v3_component_count_seven(void) {
+	// A fully-populated 7-component address must keep parsing (no regression from relaxing the
+	// previous, incorrect minimum of 7).
+	string vcard = buildAdrTestVcard("ADR;TYPE=home:;;Beispielweg 1;Beispielstadt;;12345;Germany");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	BC_ASSERT_TRUE(belCard != NULL);
+	delete (parser);
+}
+
+static void adr_v3_component_count_eight_rejected(void) {
+	// RFC 2426 caps ADR-value at 7 components. An 8th component must not be silently accepted (e.g.
+	// truncated/dropped) - the whole vCard must fail to parse.
+	string vcard = buildAdrTestVcard("ADR;TYPE=home:;;;;;;;extra");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	BC_ASSERT_PTR_NULL(belCard);
+	delete (parser);
+}
+
+static void adr_v3_component_count_roundtrip_reparse(void) {
+	// Parse -> serialize -> reparse must preserve a <7-component, comma-free address unchanged.
+	string vcard = buildAdrTestVcard("ADR;TYPE=home:;;Musterstr. 1;Musterstadt");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (!BC_ASSERT_TRUE(belCard != NULL)) {
+		delete (parser);
+		return;
+	}
+	string serialized = belCard->toFoldedString();
+	BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	delete (parser);
+
+	BelCardParser *parser2 = new BelCardParser(true);
+	shared_ptr<BelCard> belCard2 = parser2->parseOne(serialized);
+	if (BC_ASSERT_TRUE(belCard2 != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard2->getAddresses().size(), 1, unsigned int, "%u");
+		BC_ASSERT_EQUAL(belCard2->getAddresses().front()->getValue().compare(";;Musterstr. 1;Musterstadt"), 0, int,
+		                 "%d");
+		BC_ASSERT_EQUAL(belCard2->toFoldedString().compare(serialized), 0, int, "%d");
+	}
+	delete (parser2);
+}
+
 static test_t tests[] = {
     TEST_NO_TAG("Folding", folding),
     TEST_NO_TAG("Unfolding", unfolding),
@@ -255,6 +351,11 @@ static test_t tests[] = {
     TEST_NO_TAG("VCard 3.0 created from scratch", create_vcard3_from_api),
     TEST_NO_TAG("Parse vCard 4.0 file with 3.0 grammar", vcard3_parsing_of_vcard4_file),
     TEST_NO_TAG("Parse vCard 3.0 file with 4.0 grammar", vcard4_parsing_of_vcard3_file),
+    TEST_NO_TAG("VCard 3.0 ADR with a single component", adr_v3_component_count_single),
+    TEST_NO_TAG("VCard 3.0 ADR with fewer than seven components", adr_v3_component_count_below_seven),
+    TEST_NO_TAG("VCard 3.0 ADR with exactly seven components", adr_v3_component_count_seven),
+    TEST_NO_TAG("VCard 3.0 ADR with eight components is rejected", adr_v3_component_count_eight_rejected),
+    TEST_NO_TAG("VCard 3.0 ADR roundtrip reparse", adr_v3_component_count_roundtrip_reparse),
 };
 
 test_suite_t vcard_test_suite = {"VCard", NULL, NULL, NULL, NULL, sizeof(tests) / sizeof(tests[0]), tests, 0, 0};
