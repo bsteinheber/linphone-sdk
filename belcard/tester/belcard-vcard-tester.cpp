@@ -243,6 +243,41 @@ static void vcard4_parsing_of_vcard3_file(void) {
 	delete (parser);
 }
 
+static void adr_v3_parse_serialize_reparse_idempotent(void) {
+	// End-to-end regression for the BelCardAddress::serialize() v3 fix: unlike
+	// belcard-addressing-tester.cpp's direct-construction unit tests, this goes through the actual
+	// parser, so it needs a comma-free, exactly-7-component ADR to stay independent of the two
+	// other, separately-fixed/tracked prerequisites for a *comma* to survive this cycle (the
+	// vCard3 text-value grammar fix in fix/vcard3-escaped-comma-in-adr, and the ADR-value
+	// component-count grammar fix in fix/belcard-vcard3-adr-component-count) - neither of which is
+	// part of this branch. Real, anonymized mailbox.org/Open-Xchange address.
+	string vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Test;User;;;\r\nFN:Test User\r\n"
+	               "ADR;TYPE=HOME,PREF:;;Monikastr. 8;München;;81827;Deutschland\r\n"
+	               "END:VCARD\r\n";
+
+	string current = vcard;
+	for (int round = 0; round < 3; round++) {
+		BelCardParser *parser = new BelCardParser(true);
+		shared_ptr<BelCard> belCard = parser->parseOne(current);
+		if (!BC_ASSERT_TRUE(belCard != NULL)) {
+			delete (parser);
+			return;
+		}
+		BC_ASSERT_EQUAL((unsigned int)belCard->getAddresses().size(), 1, unsigned int, "%u");
+		if (!belCard->getAddresses().empty()) {
+			BC_ASSERT_EQUAL(belCard->getAddresses().front()->getValue().compare(
+			                    ";;Monikastr. 8;München;;81827;Deutschland"),
+			                0, int, "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		// Idempotent: every round must reproduce the exact same bytes, including the very first
+		// (the original input already has raw ';' separators and no characters needing escaping).
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+		current = serialized;
+		delete (parser);
+	}
+}
+
 static test_t tests[] = {
     TEST_NO_TAG("Folding", folding),
     TEST_NO_TAG("Unfolding", unfolding),
@@ -255,6 +290,7 @@ static test_t tests[] = {
     TEST_NO_TAG("VCard 3.0 created from scratch", create_vcard3_from_api),
     TEST_NO_TAG("Parse vCard 4.0 file with 3.0 grammar", vcard3_parsing_of_vcard4_file),
     TEST_NO_TAG("Parse vCard 3.0 file with 4.0 grammar", vcard4_parsing_of_vcard3_file),
+    TEST_NO_TAG("VCard 3.0 ADR parse/serialize/reparse idempotent", adr_v3_parse_serialize_reparse_idempotent),
 };
 
 test_suite_t vcard_test_suite = {"VCard", NULL, NULL, NULL, NULL, sizeof(tests) / sizeof(tests[0]), tests, 0, 0};
