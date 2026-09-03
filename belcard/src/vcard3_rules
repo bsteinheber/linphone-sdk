@@ -51,7 +51,7 @@ BDAY-VALUE = date / date-time
 
 ADR = [group "."] "ADR" *(";" ADR-PROP-PARAM) ":" ADR-VALUE
 ADR-PROP-PARAM = TYPE-param / any-param
-ADR-value = 6*(text-value ";") text-value
+ADR-value = text-value [";" text-value [";" text-value [";" text-value [";" text-value [";" text-value [";" text-value]]]]]]
 
 LABEL = [group "."] "LABEL" *(";" LABEL-PARAM) ":" LABEL-VALUE
 LABEL-PARAM = TYPE-param / any-param
