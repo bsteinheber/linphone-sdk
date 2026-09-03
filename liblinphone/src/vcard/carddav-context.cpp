@@ -88,15 +88,16 @@ void CardDAVContext::deleteVcard(const shared_ptr<Friend> &f) {
 	}
 }
 
-void CardDAVContext::putVcard(const shared_ptr<Friend> &f) {
-	if (!f) return;
+bool CardDAVContext::putVcard(const shared_ptr<Friend> &f) {
+	if (!f) return false;
+
 	if (mCtag.empty()) {
 		string msg = "Address book wasn't synchronized yet";
 		lWarning() << "[CardDAV] " << msg << ", do it first before putting a vCard";
 
 		shared_ptr<FriendList> friendList = mFriendList.lock();
 		if (friendList) friendList->carddavDone(false, msg);
-		return;
+		return false;
 	}
 
 	shared_ptr<Vcard> vcard = f->getVcard();
@@ -107,9 +108,11 @@ void CardDAVContext::putVcard(const shared_ptr<Friend> &f) {
 		} else {
 			lInfo() << "[CardDAV] vCard existing UID is [" << vcard->getUid() << "]";
 		}
+
 		if (vcard->getUrl().empty()) {
 			string url = generateUrlFromServerAddressAndUid(mSyncUri);
 			lInfo() << "[CardDAV] vCard newly generated URL is [" << url << "]";
+
 			if (url.empty()) {
 				const string msg =
 				    "vCard doesn't have an URL, and friendlist doesn't have a CardDAV server set either, can't push it";
@@ -117,22 +120,28 @@ void CardDAVContext::putVcard(const shared_ptr<Friend> &f) {
 
 				shared_ptr<FriendList> friendList = mFriendList.lock();
 				if (friendList) friendList->carddavDone(false, msg);
-				return;
+				return false;
 			} else {
 				vcard->setUrl(url);
 			}
 		} else {
 			lInfo() << "[CardDAV] vCard existing URL is [" << vcard->getUrl() << "]";
 		}
+
 		shared_ptr<CardDAVQuery> query = CardDAVQuery::createPutQuery(this, vcard);
 		query->setUserData(linphone_friend_ref(f->toC()));
+
 		sendQuery(query);
+
+		return true;
 	} else {
 		const string msg = "vCard is NULL";
 		lError() << "[CardDAV] " << msg;
 
 		shared_ptr<FriendList> friendList = mFriendList.lock();
 		if (friendList) friendList->carddavDone(false, msg);
+
+		return false;
 	}
 }
 
@@ -472,6 +481,7 @@ void CardDAVContext::processQueryResponse(shared_ptr<CardDAVQuery> query, const 
 				shared_ptr<Friend> f = Friend::getSharedFromThis(static_cast<LinphoneFriend *>(query->getUserData()));
 				f->unref();
 				shared_ptr<Vcard> vcard = f->getVcard();
+
 				if (vcard) {
 					string etag = response.getHeaderValue("ETag");
 					if (!etag.empty()) {
@@ -705,8 +715,26 @@ void CardDAVContext::vcardsPulled(const list<CardDAVResponse> &vCards) {
 				} else {
 					lError() << "[CardDAV] Couldn't create a friend from vCard";
 				}
+
 			} else {
 				lError() << "[CardDAV] Couldn't parse vCard...";
+
+				const auto friendIt = find_if(friends.cbegin(), friends.cend(), [&](const auto &oldFriend) {
+					shared_ptr<Vcard> oldVcard = oldFriend->getVcard();
+					if (!oldVcard) return false;
+
+					const string oldUrl = oldVcard->getUrl();
+					if (oldUrl.empty()) return false;
+
+					return oldUrl.find(response.mUrl) != string::npos;
+				});
+
+				if (friendIt != friends.cend()) {
+					shared_ptr<Friend> oldFriend = *friendIt;
+					shared_ptr<Vcard> oldVcard = oldFriend->getVcard();
+					oldVcard->setEtag(response.mEtag);
+					oldFriend->saveInDb();
+				}
 			}
 		}
 	}

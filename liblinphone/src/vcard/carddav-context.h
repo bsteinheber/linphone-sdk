@@ -53,7 +53,7 @@ public:
 	}
 
 	void deleteVcard(const std::shared_ptr<Friend> &f);
-	void putVcard(const std::shared_ptr<Friend> &f);
+	bool putVcard(const std::shared_ptr<Friend> &f);
 	void synchronize();
 
 	void setMagicSearchPlugin(const std::shared_ptr<CardDavMagicSearchPlugin> &plugin);

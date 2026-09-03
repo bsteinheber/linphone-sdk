@@ -356,6 +356,9 @@ void FriendList::createCardDavContextIfNotDoneYet() {
 	if (mCardDavContext == nullptr) {
 		mCardDavContext = make_shared<CardDAVContext>(getCore());
 		mCardDavContext->setFriendList(getSharedFromThis());
+
+		mCardDavContext->mCtag = getRevision();
+		mCardDavContext->mSyncUri = getUri();
 	}
 }
 
@@ -459,13 +462,25 @@ void FriendList::updateDirtyFriends() {
 	if (isReadOnly()) return;
 
 	createCardDavContextIfNotDoneYet();
+
+	std::list<std::shared_ptr<Friend>> remainingDirtyFriends;
+
 	for (const auto &lf : mDirtyFriendsToUpdate) {
 		LINPHONE_HYBRID_OBJECT_INVOKE_CBS(FriendList, this, linphone_friend_list_cbs_get_sync_status_changed,
 		                                  LinphoneFriendListSyncStarted, nullptr);
-		mCardDavContext->putVcard(lf);
+		bool started = mCardDavContext->putVcard(lf);
+		if (!started) {
+			remainingDirtyFriends.push_back(lf);
+		}
 	}
-	mDirtyFriendsToUpdate.clear();
+
+	mDirtyFriendsToUpdate = std::move(remainingDirtyFriends);
+
 	mBctbxDirtyFriendsToUpdate = bctbx_list_free(mBctbxDirtyFriendsToUpdate);
+	for (const auto &lf : mDirtyFriendsToUpdate) {
+		mBctbxDirtyFriendsToUpdate =
+			bctbx_list_append(mBctbxDirtyFriendsToUpdate, lf->toC());
+	}
 }
 
 #else
