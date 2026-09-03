@@ -243,6 +243,33 @@ static void vcard4_parsing_of_vcard3_file(void) {
 	delete (parser);
 }
 
+static void v3_text_value_escaped_comma_and_semicolon(void) {
+	// Regression test for the vCard 3.0 text-value ESCAPED-CHAR/SAFE-CHAR ordering fix. SAFE-CHAR's
+	// character class includes the backslash, so under a first-match-wins (PEG) grammar engine like
+	// belr, trying SAFE-CHAR before ESCAPED-CHAR meant a lone '\' was always consumed as an ordinary
+	// SAFE-CHAR and the two-character escape sequence that should have followed it ("\,", "\;", ...)
+	// was never reached: an escaped comma or semicolon in ANY vCard 3.0 text-value (not just ADR)
+	// failed to parse. This uses NOTE, which - unlike ADR - serializes through the generic,
+	// always-escaping BelCardProperty::serialize(), so a full byte-exact round trip is expected.
+	string vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Test;User;;;\r\nFN:Test User\r\n"
+	               "NOTE:Line one\\, with a comma and a\\; semicolon\r\n"
+	               "END:VCARD\r\n";
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getNotes().size(), 1, unsigned int, "%u");
+		if (!belCard->getNotes().empty()) {
+			BC_ASSERT_EQUAL(
+			    belCard->getNotes().front()->getValue().compare("Line one, with a comma and a; semicolon"), 0, int,
+			    "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
 static test_t tests[] = {
     TEST_NO_TAG("Folding", folding),
     TEST_NO_TAG("Unfolding", unfolding),
@@ -255,6 +282,7 @@ static test_t tests[] = {
     TEST_NO_TAG("VCard 3.0 created from scratch", create_vcard3_from_api),
     TEST_NO_TAG("Parse vCard 4.0 file with 3.0 grammar", vcard3_parsing_of_vcard4_file),
     TEST_NO_TAG("Parse vCard 3.0 file with 4.0 grammar", vcard4_parsing_of_vcard3_file),
+    TEST_NO_TAG("VCard 3.0 text-value escaped comma and semicolon", v3_text_value_escaped_comma_and_semicolon),
 };
 
 test_suite_t vcard_test_suite = {"VCard", NULL, NULL, NULL, NULL, sizeof(tests) / sizeof(tests[0]), tests, 0, 0};
