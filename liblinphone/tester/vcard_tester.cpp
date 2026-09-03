@@ -1427,12 +1427,78 @@ static void legacy_import_and_migration() {
 	linphone_core_manager_destroy(manager);
 }
 
+static void linphone_vcard_v3_adr_unescaped_comma_normalization(void) {
+	// Regression test for normalizeAdrLine()/normalizeVcard() in VcardContext::getVcardFromBuffer():
+	// some CardDAV servers (observed with mailbox.org/Open-Xchange) send vCard 3.0 ADR values with a
+	// raw, unescaped comma inside a component. Without normalization such a buffer fails to parse
+	// entirely - the whole contact is lost, not just the address. All test lines here use exactly 7
+	// ADR components on purpose, to stay independent of the (separately fixed, unrelated)
+	// ADR-value component-count grammar rule.
+	LinphoneCoreManager *manager = linphone_core_manager_create("empty_rc");
+	linphone_config_set_bool(linphone_core_get_config(manager->lc), "misc", "use_vcard_3.0", TRUE);
+	linphone_core_manager_start(manager, FALSE);
+	LinphoneVcardContext *ctx = linphone_core_get_vcard_context(manager->lc);
+
+	// Real, anonymized mailbox.org/Open-Xchange address (7 components, unescaped comma in the
+	// street): previously made the whole vCard fail to parse.
+	LinphoneVcard *lvc = linphone_vcard_context_get_vcard_from_buffer(
+	    ctx, "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Steinheber;Stefan;;;\r\nFN:Stefan Steinheber\r\n"
+	         "ADR;TYPE=home:;;Schweglerstr. 15, Tür 21;Wien;;1150;Österreich\r\n"
+	         "END:VCARD\r\n");
+	BC_ASSERT_PTR_NOT_NULL(lvc);
+	if (lvc) {
+		BC_ASSERT_STRING_EQUAL(linphone_vcard_get_full_name(lvc), "Stefan Steinheber");
+		linphone_vcard_unref(lvc);
+	}
+
+	// A group-prefixed "item1.ADR" line with an unescaped comma must be recognized too.
+	lvc = linphone_vcard_context_get_vcard_from_buffer(
+	    ctx, "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Test;User;;;\r\nFN:Test User\r\n"
+	         "item1.ADR;TYPE=home:;;Musterstr. 1, Hinterhaus;Berlin;;12345;Germany\r\n"
+	         "END:VCARD\r\n");
+	BC_ASSERT_PTR_NOT_NULL(lvc);
+	if (lvc) linphone_vcard_unref(lvc);
+
+	// Multiple unescaped commas, in different components, must all be escaped.
+	lvc = linphone_vcard_context_get_vcard_from_buffer(
+	    ctx, "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Test;User;;;\r\nFN:Test User\r\n"
+	         "ADR;TYPE=home:;;Foo, Bar;Berlin, Mitte;;12345;Germany\r\n"
+	         "END:VCARD\r\n");
+	BC_ASSERT_PTR_NOT_NULL(lvc);
+	if (lvc) linphone_vcard_unref(lvc);
+
+	// An ADR line that arrives with an already-escaped comma must not be corrupted by
+	// double-escaping: "\," must stay "\,", not become "\\,", which the grammar could no longer
+	// parse as a valid escape sequence (a "successful parse" here is therefore itself evidence that
+	// no double-escaping happened).
+	lvc = linphone_vcard_context_get_vcard_from_buffer(
+	    ctx, "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Test;User;;;\r\nFN:Test User\r\n"
+	         "ADR;TYPE=home:;;Foo\\, Bar;Berlin;;12345;Germany\r\n"
+	         "END:VCARD\r\n");
+	BC_ASSERT_PTR_NOT_NULL(lvc);
+	if (lvc) linphone_vcard_unref(lvc);
+
+	// A German street abbreviation ("Straße.") must not be mistaken for a group-prefix dot - this is
+	// the exact defect the old (2051374ae9) ADR-line detection had; fixed here from the start with
+	// the corrected, scoped detection (matching 9a477cfa5f).
+	lvc = linphone_vcard_context_get_vcard_from_buffer(
+	    ctx, "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Wittmann;Max;;;\r\nFN:Max Wittmann\r\n"
+	         "ADR;TYPE=HOME,PREF:;;Finsinger Straße. 10;Pliening, Gelting;;85652;Deutschland\r\n"
+	         "END:VCARD\r\n");
+	BC_ASSERT_PTR_NOT_NULL(lvc);
+	if (lvc) linphone_vcard_unref(lvc);
+
+	linphone_core_manager_destroy(manager);
+}
+
 static test_t vcard_tests[] = {
     TEST_NO_TAG("Import / Export friends from vCards", linphone_vcard_import_export_friends_test),
     TEST_NO_TAG("Import a lot of friends from vCards", linphone_vcard_import_a_lot_of_friends_test),
     TEST_NO_TAG("vCard creation for existing friends", linphone_vcard_update_existing_friends_test),
     TEST_NO_TAG("vCard phone numbers and SIP addresses", linphone_vcard_phone_numbers_and_sip_addresses),
     TEST_NO_TAG("vCard with local photo file to base64", linphone_vcard_local_photo_to_base_64),
+    TEST_NO_TAG("vCard 3.0 ADR unescaped comma normalization",
+                linphone_vcard_v3_adr_unescaped_comma_normalization),
     TEST_NO_TAG("Friends working if no db set", friends_if_no_db_set),
     TEST_NO_TAG("Friends storage in sqlite database", friends_sqlite_storage),
     TEST_ONE_TAG("CardDAV operation before client sync", carddav_operation_before_sync, "CardDAV"),

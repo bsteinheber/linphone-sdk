@@ -168,7 +168,7 @@ param-name = (iana-token / x-name)
 param-value = param-value-component *("," param-value-component)
 param-value-component = *SAFE-CHAR /  (DQUOTE *QSAFE-CHAR DQUOTE)
 
-text-value = *(SAFE-CHAR / ":" / DQUOTE / ESCAPED-CHAR)
+text-value = *(ESCAPED-CHAR / SAFE-CHAR / ":" / DQUOTE)
 quoted-string = DQUOTE QSAFE-CHAR DQUOTE
 
 iana-token = 1*(ALPHA / DIGIT / "-")

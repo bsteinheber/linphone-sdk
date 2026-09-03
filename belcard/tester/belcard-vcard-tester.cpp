@@ -277,6 +277,33 @@ static void adr_v3_component_count_single(void) {
 	delete (parser);
 }
 
+// Regression test for the vCard 3.0 text-value ESCAPED-CHAR/SAFE-CHAR ordering fix. SAFE-CHAR's
+// character class includes the backslash, so under a first-match-wins (PEG) grammar engine like
+// belr, trying SAFE-CHAR before ESCAPED-CHAR meant a lone '\' was always consumed as an ordinary
+// SAFE-CHAR and the two-character escape sequence that should have followed it ("\,", "\;", ...)
+// was never reached: an escaped comma or semicolon in ANY vCard 3.0 text-value (not just ADR)
+// failed to parse. This uses NOTE, which - unlike ADR - serializes through the generic,
+// always-escaping BelCardProperty::serialize(), so a full byte-exact round trip is expected.
+static void v3_text_value_escaped_comma_and_semicolon(void) {
+	string vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Test;User;;;\r\nFN:Test User\r\n"
+	               "NOTE:Line one\\, with a comma and a\\; semicolon\r\n"
+	               "END:VCARD\r\n";
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getNotes().size(), 1, unsigned int, "%u");
+		if (!belCard->getNotes().empty()) {
+			BC_ASSERT_EQUAL(
+			    belCard->getNotes().front()->getValue().compare("Line one, with a comma and a; semicolon"), 0, int,
+			    "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
 static void adr_v3_component_count_below_seven(void) {
 	// Real, anonymized mailbox.org/Open-Xchange CardDAV address: only 4 of the 7 components are
 	// present (PO box, extended address, region and country are omitted, not left empty).
@@ -352,6 +379,7 @@ static test_t tests[] = {
     TEST_NO_TAG("Parse vCard 4.0 file with 3.0 grammar", vcard3_parsing_of_vcard4_file),
     TEST_NO_TAG("Parse vCard 3.0 file with 4.0 grammar", vcard4_parsing_of_vcard3_file),
     TEST_NO_TAG("VCard 3.0 ADR with a single component", adr_v3_component_count_single),
+    TEST_NO_TAG("VCard 3.0 text-value escaped comma and semicolon", v3_text_value_escaped_comma_and_semicolon),
     TEST_NO_TAG("VCard 3.0 ADR with fewer than seven components", adr_v3_component_count_below_seven),
     TEST_NO_TAG("VCard 3.0 ADR with exactly seven components", adr_v3_component_count_seven),
     TEST_NO_TAG("VCard 3.0 ADR with eight components is rejected", adr_v3_component_count_eight_rejected),
