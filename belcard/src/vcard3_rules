@@ -108,7 +108,7 @@ PRODID-VALUE = text-value
 
 REV = [group "."] "REV" *(";" REV-PARAM) ":" REV-VALUE
 REV-PARAM = VALUE-param
-REV-VALUE = date-time / date
+REV-VALUE = year "-" month "-" day "T" hour ":" minute ":" second zone / date-time / date
 
 SORT-STRING = [group "."] "SORT-STRING" *(";" SORT-STRING-PARAM) ":" SORT-STRING-VALUE
 SORT-STRING-PARAM = any-param
