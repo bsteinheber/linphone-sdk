@@ -44,7 +44,7 @@ NICKNAME-VALUE = text-list
 
 PHOTO = [group "."] "PHOTO" *(";" PHOTO-PARAM) ":" PHOTO-VALUE
 PHOTO-PARAM = VALUE-param / "ENCODING=b" / TYPE-param
-PHOTO-VALUE = URI
+PHOTO-VALUE = URI / binary-value
 
 IMPP = [group "."] "IMPP" *(";" IMPP-PARAM) ":" IMPP-VALUE
 IMPP-PARAM = TYPE-param / any-param
