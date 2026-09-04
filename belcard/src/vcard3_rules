@@ -52,7 +52,7 @@ IMPP-VALUE = URI
 
 BDAY = [group "."] "BDAY" *(";" BDAY-PARAM) ":" BDAY-VALUE
 BDAY-PARAM = VALUE-param
-BDAY-VALUE = date / date-time
+BDAY-VALUE = year "-" month "-" day / date / date-time
 
 ADR = [group "."] "ADR" *(";" ADR-PROP-PARAM) ":" ADR-VALUE
 ADR-PROP-PARAM = TYPE-param / any-param
