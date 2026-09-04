@@ -543,6 +543,99 @@ static void bday_v3_basic_iso8601_still_works(void) {
 	delete (parser);
 }
 
+static void url_v3_without_scheme(void) {
+	// Regression test for the vCard 3.0 URL-VALUE scheme-fallback fix. URL-VALUE = URI
+	// requires a literal "scheme:" prefix, so a bare domain name (no "http://"/"https://")
+	// can never match it. Real-world CardDAV servers (observed with mailbox.org/Open-Xchange)
+	// commonly emit such schemaless URL values. Since URL is one alternative among the
+	// properties making up "1*property", a URL value that fails to match takes the whole
+	// vCard down with it - this uses a real value taken from mailbox.org/Open-Xchange contact
+	// data, which affects 5/459 contacts (of 6 total with a URL property) in a real address
+	// book sample.
+	string vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Test;User;;;\r\nFN:Test User\r\n"
+	               "URL:www.klinik-ebe.de\r\n"
+	               "END:VCARD\r\n";
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getURLs().size(), 1, unsigned int, "%u");
+		if (!belCard->getURLs().empty()) {
+			BC_ASSERT_EQUAL(belCard->getURLs().front()->getValue().compare("www.klinik-ebe.de"), 0, int, "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void url_v3_without_scheme_roundtrip_reparse(void) {
+	// Parse -> serialize -> reparse must preserve the schemaless URL value unchanged.
+	string vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Test;User;;;\r\nFN:Test User\r\n"
+	               "URL:www.klinik-ebe.de\r\n"
+	               "END:VCARD\r\n";
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (!BC_ASSERT_TRUE(belCard != NULL)) {
+		delete (parser);
+		return;
+	}
+	string serialized = belCard->toFoldedString();
+	BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	delete (parser);
+
+	BelCardParser *parser2 = new BelCardParser(true);
+	shared_ptr<BelCard> belCard2 = parser2->parseOne(serialized);
+	if (BC_ASSERT_TRUE(belCard2 != NULL) && BC_ASSERT_TRUE(!belCard2->getURLs().empty())) {
+		BC_ASSERT_EQUAL(belCard2->getURLs().front()->getValue().compare("www.klinik-ebe.de"), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard2->toFoldedString().compare(serialized), 0, int, "%d");
+	}
+	delete (parser2);
+}
+
+static void url_v3_http_scheme_still_works(void) {
+	// Control case: a fully-qualified http:// URL must keep matching the pre-existing URI
+	// alternative unchanged - the new text-value fallback is only tried second and cannot
+	// shadow it.
+	string vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Test;User;;;\r\nFN:Test User\r\n"
+	               "URL:http://www.example.com\r\n"
+	               "END:VCARD\r\n";
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getURLs().size(), 1, unsigned int, "%u");
+		if (!belCard->getURLs().empty()) {
+			BC_ASSERT_EQUAL(belCard->getURLs().front()->getValue().compare("http://www.example.com"), 0, int, "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void url_v3_https_scheme_still_works(void) {
+	// Control case: a fully-qualified https:// URL must keep matching the pre-existing URI
+	// alternative unchanged.
+	string vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Test;User;;;\r\nFN:Test User\r\n"
+	               "URL:https://www.example.com\r\n"
+	               "END:VCARD\r\n";
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getURLs().size(), 1, unsigned int, "%u");
+		if (!belCard->getURLs().empty()) {
+			BC_ASSERT_EQUAL(belCard->getURLs().front()->getValue().compare("https://www.example.com"), 0, int,
+			                 "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
 static test_t tests[] = {
     TEST_NO_TAG("Folding", folding),
     TEST_NO_TAG("Unfolding", unfolding),
@@ -568,6 +661,10 @@ static test_t tests[] = {
     TEST_NO_TAG("VCard 3.0 BDAY extended ISO 8601", bday_v3_extended_iso8601),
     TEST_NO_TAG("VCard 3.0 BDAY extended ISO 8601 roundtrip reparse", bday_v3_extended_iso8601_roundtrip_reparse),
     TEST_NO_TAG("VCard 3.0 BDAY basic ISO 8601 still works", bday_v3_basic_iso8601_still_works),
+    TEST_NO_TAG("VCard 3.0 URL without scheme", url_v3_without_scheme),
+    TEST_NO_TAG("VCard 3.0 URL without scheme roundtrip reparse", url_v3_without_scheme_roundtrip_reparse),
+    TEST_NO_TAG("VCard 3.0 URL http scheme still works", url_v3_http_scheme_still_works),
+    TEST_NO_TAG("VCard 3.0 URL https scheme still works", url_v3_https_scheme_still_works),
 };
 
 test_suite_t vcard_test_suite = {"VCard", NULL, NULL, NULL, NULL, sizeof(tests) / sizeof(tests[0]), tests, 0, 0};
