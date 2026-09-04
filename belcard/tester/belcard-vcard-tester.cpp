@@ -401,6 +401,77 @@ static void adr_v3_parse_serialize_reparse_idempotent(void) {
 	}
 }
 
+static void rev_v3_extended_iso8601(void) {
+	// Regression test for the vCard 3.0 REV-VALUE extended-ISO-8601 fix. RFC 2425/2426's
+	// date-time type only allows the ISO 8601 *basic* format (no separators, e.g.
+	// "20261022T120000Z"), but real-world CardDAV servers (observed with mailbox.org/
+	// Open-Xchange) emit REV values in the ISO 8601 *extended* format (with "-"/":") even
+	// inside a VERSION:3.0 document. Since REV is one alternative among the properties making
+	// up "1*property", a REV value that fails to match takes the whole vCard down with it -
+	// this uses a real value taken from mailbox.org/Open-Xchange contact data, which affects
+	// 459/459 contacts in a real address book sample.
+	string vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Bullmann;Christine;;;\r\nFN:Christine Bullmann\r\n"
+	               "REV:2026-03-01T15:26:07Z\r\n"
+	               "END:VCARD\r\n";
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		if (BC_ASSERT_TRUE(belCard->getRevision() != NULL)) {
+			BC_ASSERT_EQUAL(belCard->getRevision()->getValue().compare("2026-03-01T15:26:07Z"), 0, int, "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void rev_v3_extended_iso8601_roundtrip_reparse(void) {
+	// Parse -> serialize -> reparse must preserve the extended-ISO-8601 REV value unchanged.
+	string vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Bullmann;Christine;;;\r\nFN:Christine Bullmann\r\n"
+	               "REV:2026-03-01T15:26:07Z\r\n"
+	               "END:VCARD\r\n";
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (!BC_ASSERT_TRUE(belCard != NULL)) {
+		delete (parser);
+		return;
+	}
+	string serialized = belCard->toFoldedString();
+	BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	delete (parser);
+
+	BelCardParser *parser2 = new BelCardParser(true);
+	shared_ptr<BelCard> belCard2 = parser2->parseOne(serialized);
+	if (BC_ASSERT_TRUE(belCard2 != NULL) && BC_ASSERT_TRUE(belCard2->getRevision() != NULL)) {
+		BC_ASSERT_EQUAL(belCard2->getRevision()->getValue().compare("2026-03-01T15:26:07Z"), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard2->toFoldedString().compare(serialized), 0, int, "%d");
+	}
+	delete (parser2);
+}
+
+static void rev_v3_basic_iso8601_still_works(void) {
+	// Control case: the pre-existing ISO 8601 *basic* format (no separators) that REV-VALUE
+	// already supported must keep working unchanged - the new extended-format alternative is
+	// additive and requires literal "-"/":" separators it cannot find in this input, so it
+	// must fall through to the untouched date-time/date alternatives.
+	string vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Bullmann;Christine;;;\r\nFN:Christine Bullmann\r\n"
+	               "REV:20261022T120000Z\r\n"
+	               "END:VCARD\r\n";
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		if (BC_ASSERT_TRUE(belCard->getRevision() != NULL)) {
+			BC_ASSERT_EQUAL(belCard->getRevision()->getValue().compare("20261022T120000Z"), 0, int, "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
 static test_t tests[] = {
     TEST_NO_TAG("Folding", folding),
     TEST_NO_TAG("Unfolding", unfolding),
@@ -420,6 +491,9 @@ static test_t tests[] = {
     TEST_NO_TAG("VCard 3.0 ADR with eight components is rejected", adr_v3_component_count_eight_rejected),
     TEST_NO_TAG("VCard 3.0 ADR roundtrip reparse", adr_v3_component_count_roundtrip_reparse),
     TEST_NO_TAG("VCard 3.0 ADR parse/serialize/reparse idempotent", adr_v3_parse_serialize_reparse_idempotent),
+    TEST_NO_TAG("VCard 3.0 REV extended ISO 8601", rev_v3_extended_iso8601),
+    TEST_NO_TAG("VCard 3.0 REV extended ISO 8601 roundtrip reparse", rev_v3_extended_iso8601_roundtrip_reparse),
+    TEST_NO_TAG("VCard 3.0 REV basic ISO 8601 still works", rev_v3_basic_iso8601_still_works),
 };
 
 test_suite_t vcard_test_suite = {"VCard", NULL, NULL, NULL, NULL, sizeof(tests) / sizeof(tests[0]), tests, 0, 0};
