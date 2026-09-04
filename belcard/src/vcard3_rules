@@ -124,7 +124,7 @@ UID-VALUE = URI / text-value
 
 URL = [group "."] "URL" *(";" URL-PARAM) ":" URL-VALUE
 URL-PARAM = TYPE-param
-URL-VALUE = URI
+URL-VALUE = URI / text-value
 
 CLASS = [group "."] "CLASS" *(";") ":" CLASS-VALUE
 CLASS-VALUE = "PUBLIC" / "PRIVATE" / "CONFIDENTIAL" / iana-token / x-name
