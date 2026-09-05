@@ -804,6 +804,17 @@ void CardDAVContext::vcardsPulled(const list<CardDAVResponse> &vCards) {
 					});
 					if (friendIt != friends.cend()) {
 						shared_ptr<Friend> oldFriend = *friendIt;
+						// A Put conflict is still pending for this contact (see
+						// INTEGRATION-TEST-NOTES.md section 53): don't silently apply this regular
+						// sync's view of the server, which would resolve the conflict in the
+						// server's favor without asking - just refresh what the (still open)
+						// conflict knows about the server's current state instead.
+						shared_ptr<Vcard> oldFriendVcardForUid = oldFriend->getVcard();
+						if (oldFriendVcardForUid &&
+						    friendList->refreshPendingConflictIfAny(oldFriendVcardForUid->getUid(), vcard,
+						                                            vcard->getEtag()))
+							continue;
+
 						newFriend->mStorageId = oldFriend->mStorageId;
 						newFriend->setIncSubscribePolicy(oldFriend->getIncSubscribePolicy());
 						newFriend->enableSubscribes(oldFriend->subscribesEnabled());
@@ -815,6 +826,13 @@ void CardDAVContext::vcardsPulled(const list<CardDAVResponse> &vCards) {
 						        << (newFriend->getVcard() ? newFriend->getVcard()->getEtag() : "") << "]";
 						friendList->carddavUpdated(newFriend, oldFriend);
 					} else {
+						// Symmetric case for a Delete conflict: the contact is gone from
+						// mFriendsList (removeFriend() already removed it locally), so it looks
+						// "new" to this UID lookup even though it isn't - it still has a pending
+						// conflict. Same treatment: refresh, don't recreate it automatically.
+						if (friendList->refreshPendingConflictIfAny(vcard->getUid(), vcard, vcard->getEtag()))
+							continue;
+
 						lInfo() << "[CardDAV] Contact created [" << newFriend->getName() << "] with eTag ["
 						        << (newFriend->getVcard() ? newFriend->getVcard()->getEtag() : "") << "]";
 						friendList->carddavCreated(newFriend);

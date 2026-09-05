@@ -204,6 +204,16 @@ private:
 	                        const std::string &serverEtag,
 	                        LinphoneFriendListSyncConflictOperation operation);
 	void clearPendingConflict(const std::string &vcardUid);
+	// If a conflict is already pending for this UID, refreshes its serverVcard/serverEtag with a
+	// server state observed via the *regular* sync pull (vcardsPulled(), not the dedicated conflict
+	// probe) and re-fires the callback, returning true - the caller must then skip applying that
+	// pulled state (carddavUpdated()/carddavCreated()) for this entry, so an unresolved conflict is
+	// re-detected on every sync instead of being silently resolved in the server's favor the moment
+	// any regular sync happens to touch it. Returns false (nothing done) if there is no pending
+	// conflict for this UID, so the caller's normal apply path can proceed unchanged.
+	bool refreshPendingConflictIfAny(const std::string &vcardUid,
+	                                 const std::shared_ptr<Vcard> &serverVcard,
+	                                 const std::string &serverEtag);
 #endif
 
 	std::shared_ptr<Event> mEvent;

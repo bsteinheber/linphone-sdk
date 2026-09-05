@@ -1260,6 +1260,23 @@ void FriendList::clearPendingConflict(const std::string &vcardUid) {
 	if (!vcardUid.empty()) mPendingConflicts.erase(vcardUid);
 }
 
+bool FriendList::refreshPendingConflictIfAny(const std::string &vcardUid,
+                                             const std::shared_ptr<Vcard> &serverVcard,
+                                             const std::string &serverEtag) {
+	if (vcardUid.empty()) return false;
+	auto it = mPendingConflicts.find(vcardUid);
+	if (it == mPendingConflicts.end()) return false;
+
+	it->second.serverVcard = serverVcard;
+	it->second.serverEtag = serverEtag;
+	lInfo() << "[CardDAV] Regular sync observed a new server state for [" << it->second.localFriend->getName()
+	        << "], which still has a pending, unresolved sync conflict - not applying it, refreshing the "
+	           "pending conflict instead";
+	LINPHONE_HYBRID_OBJECT_INVOKE_CBS(FriendList, this, linphone_friend_list_cbs_get_sync_conflict_detected,
+	                                  it->second.localFriend->toC(), it->second.operation);
+	return true;
+}
+
 void FriendList::reportSyncConflict(const std::shared_ptr<Friend> &f,
                                     const std::shared_ptr<Vcard> &serverVcard,
                                     const std::string &serverEtag,
