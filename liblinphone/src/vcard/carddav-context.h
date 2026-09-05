@@ -71,6 +71,13 @@ private:
 	void fetchVcards();
 	void pullVcards(const std::list<CardDAVResponse> &list);
 
+	// PUT/DELETE sync conflict resolution (HTTP 412 Precondition Failed): fetches the server's
+	// current version of a single contact WITHOUT applying it (unlike pullVcards()/vcardsPulled()),
+	// so it can be held aside next to the untouched local version until the user decides.
+	void probeServerVersionForConflict(const std::shared_ptr<Friend> &f, LinphoneFriendListSyncConflictOperation op);
+	void conflictServerVersionFetched(const std::shared_ptr<CardDAVQuery> &query,
+	                                  const std::list<CardDAVResponse> &vCards);
+
 	void queryWellKnown(std::shared_ptr<CardDAVQuery> query);
 	void retrieveUserPrincipalUrl();
 	void retrieveUserAddressBooksHomeUrl();

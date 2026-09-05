@@ -886,6 +886,20 @@ typedef void (*LinphoneFriendListCbsSyncStateChangedCb)(LinphoneFriendList *frie
                                                         const char *message);
 
 /**
+ * Callback used to notify that a local edit or deletion could not be synchronized to the CardDAV
+ * server because the server's copy of the contact had changed in the meantime (HTTP 412
+ * Precondition Failed on PUT or DELETE). The local contact is left untouched; the server's current
+ * version is fetched and held aside (not applied) until resolveSyncConflict() is called with the
+ * user's choice.
+ * @param friend_list The #LinphoneFriendList object in which the conflict was detected @notnil
+ * @param linphone_friend The local #LinphoneFriend object with the pending conflict @notnil
+ * @param operation The #LinphoneFriendListSyncConflictOperation the conflict was detected on
+ **/
+typedef void (*LinphoneFriendListCbsSyncConflictDetectedCb)(LinphoneFriendList *friend_list,
+                                                             LinphoneFriend *linphone_friend,
+                                                             LinphoneFriendListSyncConflictOperation operation);
+
+/**
  * Callback used to notify a list with all friends that have received presence information.
  * @param friend_list The #LinphoneFriendList object for which the status has changed @notnil
  * @param friends A \bctbx_list{LinphoneFriend} of the relevant friends @notnil

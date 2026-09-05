@@ -381,6 +381,15 @@ typedef enum _LinphoneFriendListSyncStatus {
 	LinphoneFriendListSyncFailure = 2     /**< Synchronization failed */
 } LinphoneFriendListSyncStatus;
 
+/**
+ * @brief Enum describing which CardDAV operation a synchronization conflict was detected on.
+ * @ingroup group_contacts
+ */
+typedef enum _LinphoneFriendListSyncConflictOperation {
+	LinphoneFriendListSyncConflictOperationPut = 0,   /**< The conflict was detected while uploading a local edit */
+	LinphoneFriendListSyncConflictOperationDelete = 1 /**< The conflict was detected while deleting a contact */
+} LinphoneFriendListSyncConflictOperation;
+
 // -----------------------------------------------------------------------------
 // Core.
 // -----------------------------------------------------------------------------

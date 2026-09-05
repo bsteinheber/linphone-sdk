@@ -680,9 +680,16 @@ void Friend::done() {
 			}
 			mVcard->cleanCache();
 			if (mFriendList) {
-				mFriendList->mDirtyFriendsToUpdate.push_back(getSharedFromThis());
-				mFriendList->mBctbxDirtyFriendsToUpdate =
-				    bctbx_list_append(mFriendList->mBctbxDirtyFriendsToUpdate, toC());
+				// Don't queue an automatic push while a sync conflict is open for this contact: the
+				// edit is still saved locally below (via saveInDb()), but only resolveSyncConflict()
+				// (an explicit user choice) is allowed to push it while the conflict stands - see
+				// INTEGRATION-TEST-NOTES.md section 51.6. The user's *latest* local content is what
+				// gets pushed once they do resolve it, since this is the same in-memory Vcard object.
+				if (!mFriendList->hasPendingConflict(mVcard->getUid())) {
+					mFriendList->mDirtyFriendsToUpdate.push_back(getSharedFromThis());
+					mFriendList->mBctbxDirtyFriendsToUpdate =
+					    bctbx_list_append(mFriendList->mBctbxDirtyFriendsToUpdate, toC());
+				}
 			}
 		}
 	}

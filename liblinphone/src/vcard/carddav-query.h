@@ -88,6 +88,12 @@ private:
 	std::string mDepth;
 	std::string mIfmatch;
 	PropfindType mPropfindType;
+
+	// Set on an AddressbookMultiget query built by CardDAVContext::probeServerVersionForConflict():
+	// its response must not go through the normal vcardsPulled()/carddavUpdated() replace path, it
+	// only feeds a PendingConflict so neither side gets overwritten automatically.
+	bool mIsConflictProbe = false;
+	LinphoneFriendListSyncConflictOperation mConflictOperation = LinphoneFriendListSyncConflictOperationPut;
 };
 
 LINPHONE_END_NAMESPACE

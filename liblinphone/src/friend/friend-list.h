@@ -136,6 +136,10 @@ public:
 	void updateDirtyFriends();
 	void updateRevision(const std::string &revision);
 
+	// Sync conflict resolution (CardDAV PUT/DELETE got HTTP 412 Precondition Failed)
+	void resolveSyncConflict(const std::shared_ptr<Friend> &f, bool useLocalVersion);
+	bool hasPendingConflict(const std::string &vcardUid) const;
+
 	const std::string &getRevision() const {
 		return mRevision;
 	}
@@ -179,6 +183,27 @@ private:
 	void carddavDone(bool success, const std::string &msg);
 	void carddavRemoved(const std::shared_ptr<Friend> &f);
 	void carddavUpdated(const std::shared_ptr<Friend> &newFriend, const std::shared_ptr<Friend> &oldFriend);
+
+	// A CardDAV PUT or DELETE got HTTP 412 Precondition Failed: the server's copy changed since we
+	// last saw it. Neither side is touched automatically - both versions are held here until
+	// resolveSyncConflict() is called with the user's choice. Presence/absence of an entry in
+	// mPendingConflicts *is* the pending/resolved state, there is no separate status field.
+	struct PendingConflict {
+		std::shared_ptr<Friend> localFriend;  // unchanged, still the one in mFriendsList
+		std::shared_ptr<Vcard> serverVcard;   // fetched via a non-replacing probe; null if the server
+		                                      // no longer has this contact at all (deleted server-side)
+		std::string serverEtag;               // empty iff serverVcard is null
+		LinphoneFriendListSyncConflictOperation operation;
+	};
+	// Reports (or refreshes, if one is already pending for this UID) a sync conflict and fires the
+	// sync conflict detected callback. Called by CardDAVContext once the non-replacing probe for the
+	// server's current version has completed (successfully or not - a failed/empty probe still
+	// reports the conflict, with serverVcard left null, rather than silently dropping it).
+	void reportSyncConflict(const std::shared_ptr<Friend> &f,
+	                        const std::shared_ptr<Vcard> &serverVcard,
+	                        const std::string &serverEtag,
+	                        LinphoneFriendListSyncConflictOperation operation);
+	void clearPendingConflict(const std::string &vcardUid);
 #endif
 
 	std::shared_ptr<Event> mEvent;
@@ -194,6 +219,9 @@ private:
 	std::string mUri;
 	std::list<std::shared_ptr<Friend>> mDirtyFriendsToUpdate;
 	bctbx_list_t *mBctbxDirtyFriendsToUpdate = nullptr; // This field must be kept in sync with mDirtyFriendsToUpdate
+#if VCARD_ENABLED
+	std::map<std::string /* vCard UID */, PendingConflict> mPendingConflicts;
+#endif
 	std::string mRevision = "";
 	bool mSubscriptionsEnabled = false;
 	bool mBodylessSubscription = false;
@@ -215,6 +243,7 @@ public:
 	LinphoneFriendListCbsPresenceReceivedCb getPresenceReceived() const;
 	LinphoneFriendListCbsNewSipAddressDiscoveredCb getNewlyDiscoveredSipAddress() const;
 	LinphoneFriendListCbsSyncStateChangedCb getSyncStatusChanged() const;
+	LinphoneFriendListCbsSyncConflictDetectedCb getSyncConflictDetected() const;
 
 	// Setters
 	void setContactCreated(LinphoneFriendListCbsContactCreatedCb cb);
@@ -223,6 +252,7 @@ public:
 	void setPresenceReceived(LinphoneFriendListCbsPresenceReceivedCb cb);
 	void setNewlyDiscoveredSipAddress(LinphoneFriendListCbsNewSipAddressDiscoveredCb cb);
 	void setSyncStatusChanged(LinphoneFriendListCbsSyncStateChangedCb cb);
+	void setSyncConflictDetected(LinphoneFriendListCbsSyncConflictDetectedCb cb);
 
 private:
 	LinphoneFriendListCbsContactCreatedCb mContactCreatedCb = nullptr;
@@ -231,6 +261,7 @@ private:
 	LinphoneFriendListCbsPresenceReceivedCb mPresenceReceivedCb = nullptr;
 	LinphoneFriendListCbsNewSipAddressDiscoveredCb mNewSipAddressDiscoveredCb = nullptr;
 	LinphoneFriendListCbsSyncStateChangedCb mSyncStatusChangedCb = nullptr;
+	LinphoneFriendListCbsSyncConflictDetectedCb mSyncConflictDetectedCb = nullptr;
 };
 
 LINPHONE_END_NAMESPACE

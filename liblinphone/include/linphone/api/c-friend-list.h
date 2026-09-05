@@ -386,6 +386,22 @@ LINPHONE_PUBLIC void linphone_friend_list_cbs_set_sync_status_changed(LinphoneFr
                                                                       LinphoneFriendListCbsSyncStateChangedCb cb);
 
 /**
+ * Get the sync conflict detected callback.
+ * @param cbs #LinphoneFriendListCbs object. @notnil
+ * @return The current sync conflict detected callback.
+ **/
+LINPHONE_PUBLIC LinphoneFriendListCbsSyncConflictDetectedCb
+linphone_friend_list_cbs_get_sync_conflict_detected(const LinphoneFriendListCbs *cbs);
+
+/**
+ * Set the sync conflict detected callback.
+ * @param cbs #LinphoneFriendListCbs object. @notnil
+ * @param cb The sync conflict detected callback to be used.
+ **/
+LINPHONE_PUBLIC void linphone_friend_list_cbs_set_sync_conflict_detected(LinphoneFriendListCbs *cbs,
+                                                                         LinphoneFriendListCbsSyncConflictDetectedCb cb);
+
+/**
  * Get the presence received callback.
  * @param cbs #LinphoneFriendListCbs object. @notnil
  * @return The current presence received callback.
@@ -429,6 +445,30 @@ LINPHONE_PUBLIC void linphone_friend_list_synchronize_friends_from_server(Linpho
  * @param friend_list #LinphoneFriendList object. @notnil
  */
 LINPHONE_PUBLIC void linphone_friend_list_update_dirty_friends(LinphoneFriendList *friend_list);
+
+/**
+ * Resolves a pending CardDAV synchronization conflict (as reported by the sync conflict detected
+ * callback) for a given contact, according to the user's choice.
+ *
+ * If use_local_version is true, the local contact's content is re-sent to the server (as a PUT, or
+ * re-tried as a DELETE for a deletion conflict) using the current server ETag that was fetched when
+ * the conflict was detected, so the request cannot fail again on a now-outdated precondition. If it
+ * still fails (the server changed again in the meantime), the conflict is kept open with the
+ * refreshed server version and the sync conflict detected callback fires again; nothing is retried
+ * automatically.
+ *
+ * If use_local_version is false, the server's version fetched when the conflict was detected is
+ * applied locally (replacing the local contact, or recreating it if it had been locally deleted),
+ * and nothing is sent back to the server.
+ *
+ * Has no effect if there is no pending conflict for this contact.
+ * @param friend_list #LinphoneFriendList object. @notnil
+ * @param linphone_friend The local #LinphoneFriend with the pending conflict. @notnil
+ * @param use_local_version Whether to keep the local version (true) or the server's version (false).
+ */
+LINPHONE_PUBLIC void linphone_friend_list_resolve_sync_conflict(LinphoneFriendList *friend_list,
+                                                                 LinphoneFriend *linphone_friend,
+                                                                 bool_t use_local_version);
 
 /**
  * Returns the #LinphoneCore object attached to this LinphoneFriendList.

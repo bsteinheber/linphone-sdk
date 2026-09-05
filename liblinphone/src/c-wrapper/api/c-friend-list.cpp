@@ -116,6 +116,16 @@ void linphone_friend_list_cbs_set_sync_status_changed(LinphoneFriendListCbs *cbs
 	FriendListCbs::toCpp(cbs)->setSyncStatusChanged(cb);
 }
 
+LinphoneFriendListCbsSyncConflictDetectedCb
+linphone_friend_list_cbs_get_sync_conflict_detected(const LinphoneFriendListCbs *cbs) {
+	return FriendListCbs::toCpp(cbs)->getSyncConflictDetected();
+}
+
+void linphone_friend_list_cbs_set_sync_conflict_detected(LinphoneFriendListCbs *cbs,
+                                                         LinphoneFriendListCbsSyncConflictDetectedCb cb) {
+	FriendListCbs::toCpp(cbs)->setSyncConflictDetected(cb);
+}
+
 LinphoneFriendListCbsPresenceReceivedCb
 linphone_friend_list_cbs_get_presence_received(const LinphoneFriendListCbs *cbs) {
 	return FriendListCbs::toCpp(cbs)->getPresenceReceived();
@@ -220,6 +230,14 @@ const bctbx_list_t *linphone_friend_list_get_friends(const LinphoneFriendList *l
 
 void linphone_friend_list_update_dirty_friends(LinphoneFriendList *list) {
 	FriendList::toCpp(list)->updateDirtyFriends();
+}
+
+void linphone_friend_list_resolve_sync_conflict(LinphoneFriendList *list, LinphoneFriend *lf, bool_t use_local_version) {
+	if (!list || !lf) {
+		ms_error("List or friend is null, this is not expected!");
+		return;
+	}
+	FriendList::toCpp(list)->resolveSyncConflict(Friend::getSharedFromThis(lf), !!use_local_version);
 }
 
 void linphone_friend_list_synchronize_friends_from_server(LinphoneFriendList *list) {

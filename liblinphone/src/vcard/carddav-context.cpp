@@ -75,7 +75,11 @@ void CardDAVContext::deleteVcard(const shared_ptr<Friend> &f) {
 		} else {
 			lInfo() << "[CardDAV] vCard existing URL is [" << vcard->getUrl() << "]";
 		}
-		sendQuery(CardDAVQuery::createDeleteQuery(this, vcard));
+		shared_ptr<CardDAVQuery> query = CardDAVQuery::createDeleteQuery(this, vcard);
+		// Needed so a 412 response can identify which Friend the failed delete was for (see
+		// processQueryResponse()'s non-2xx branch); mirrors putVcard() below.
+		query->setUserData(linphone_friend_ref(f->toC()));
+		sendQuery(query);
 	} else {
 		string msg;
 		if (!vcard) msg = "vCard is NULL";
@@ -316,6 +320,59 @@ void CardDAVContext::pullVcards(const list<CardDAVResponse> &list) {
 	sendQuery(CardDAVQuery::createAddressbookMultigetQuery(this, list));
 }
 
+void CardDAVContext::probeServerVersionForConflict(const shared_ptr<Friend> &f,
+                                                    LinphoneFriendListSyncConflictOperation op) {
+	shared_ptr<Vcard> vcard = f ? f->getVcard() : nullptr;
+	if (!vcard || vcard->getUrl().empty()) {
+		// Nothing to probe with (no URL means it was never synced to begin with) - still report the
+		// conflict, just without a server version to show.
+		shared_ptr<FriendList> friendList = mFriendList.lock();
+		if (friendList) friendList->reportSyncConflict(f, nullptr, "", op);
+		return;
+	}
+
+	list<CardDAVResponse> probeList;
+	CardDAVResponse probeResponse;
+	probeResponse.mUrl = vcard->getUrl();
+	probeList.push_back(std::move(probeResponse));
+
+	shared_ptr<CardDAVQuery> query = CardDAVQuery::createAddressbookMultigetQuery(this, probeList);
+	query->mIsConflictProbe = true;
+	query->mConflictOperation = op;
+	query->setUserData(linphone_friend_ref(f->toC()));
+	sendQuery(query);
+}
+
+void CardDAVContext::conflictServerVersionFetched(const shared_ptr<CardDAVQuery> &query,
+                                                   const list<CardDAVResponse> &vCards) {
+	shared_ptr<Friend> f = Friend::getSharedFromThis(static_cast<LinphoneFriend *>(query->getUserData()));
+	if (f) f->unref();
+	shared_ptr<FriendList> friendList = mFriendList.lock();
+	if (!friendList || !f) return;
+
+	shared_ptr<Vcard> serverVcard = nullptr;
+	string serverEtag;
+	if (!vCards.empty()) {
+		const CardDAVResponse &probeResult = vCards.front();
+		shared_ptr<Vcard> parsed =
+		    VcardContext::getSharedFromThis(getCore()->getCCore()->vcard_context)->getVcardFromBuffer(probeResult.mVcard);
+		if (parsed) {
+			updateVcardFromResponse(parsed, probeResult);
+			serverVcard = parsed;
+			serverEtag = parsed->getEtag();
+			lInfo() << "[CardDAV] Fetched server version for conflict on [" << f->getName() << "], eTag ["
+			        << serverEtag << "]";
+		} else {
+			lError() << "[CardDAV] Couldn't parse the server's vCard while probing a sync conflict for ["
+			         << f->getName() << "], reporting the conflict without a server version";
+		}
+	} else {
+		lInfo() << "[CardDAV] Sync conflict probe for [" << f->getName()
+		        << "] found nothing on the server (contact may have been deleted server-side)";
+	}
+	friendList->reportSyncConflict(f, serverVcard, serverEtag, query->mConflictOperation);
+}
+
 void CardDAVContext::retrieveUserPrincipalUrl() {
 	sendQuery(CardDAVQuery::createUserPrincipalPropfindQuery(this));
 }
@@ -470,6 +527,10 @@ void CardDAVContext::processQueryResponse(shared_ptr<CardDAVQuery> query, const 
 				vcardsFetched(parseVcardsEtagsFromXmlResponse(body));
 				break;
 			case CardDAVQuery::Type::AddressbookMultiget: {
+				if (query->mIsConflictProbe) {
+					conflictServerVersionFetched(query, parseVcardsFromXmlResponse(body));
+					break;
+				}
 				shared_ptr<FriendList> friendList = mFriendList.lock();
 				if (friendList) {
 					vcardsPulled(parseVcardsFromXmlResponse(body));
@@ -483,6 +544,11 @@ void CardDAVContext::processQueryResponse(shared_ptr<CardDAVQuery> query, const 
 				shared_ptr<Vcard> vcard = f->getVcard();
 
 				if (vcard) {
+					// This PUT succeeded - if it was a conflict-resolution retry (resolveSyncConflict()
+					// with useLocalVersion=true), the conflict is now resolved. Harmless no-op otherwise.
+					shared_ptr<FriendList> friendList = mFriendList.lock();
+					if (friendList && !vcard->getUid().empty()) friendList->clearPendingConflict(vcard->getUid());
+
 					string etag = response.getHeaderValue("ETag");
 					if (!etag.empty()) {
 						if (vcard->getEtag().empty()) {
@@ -491,18 +557,8 @@ void CardDAVContext::processQueryResponse(shared_ptr<CardDAVQuery> query, const 
 							lInfo() << "[CardDAV] eTag for updated vCard is [" << etag << "]";
 						}
 						vcard->setEtag(etag);
-						// Persist the confirmed new ETag: until now, a successful PUT's response ETag was
-						// only ever kept in the in-memory Vcard object (via setEtag() above) - never
-						// written back to the local database. friend.cpp's Friend::done() only calls
-						// saveInDb() at the point of a *local* edit, and this success path never called it
-						// at all, so the DB kept whatever ETag was there before this PUT (usually the one
-						// from the last server pull). A subsequent PUT for the same contact would then use
-						// that stale DB-persisted ETag as If-Match after an app restart (mDirtyFriendsToUpdate
-						// itself is not persisted either, but the Vcard object loaded from DB on next
-						// startup would carry the stale ETag as its starting point), needlessly risking a
-						// 412 that a merely-in-memory-vs-DB mismatch caused, not a real server-side change.
-						// See INTEGRATION-TEST-NOTES.md section 47.4 for the original finding (independent
-						// of, and a prerequisite for, the sync-conflict-resolution work built on top of it).
+						// Persist the confirmed new ETag - previously only kept in memory, see
+						// INTEGRATION-TEST-NOTES.md section 47.4 for the original finding.
 						f->saveInDb();
 						clientToServerSyncDone(true, "");
 					} else {
@@ -518,19 +574,57 @@ void CardDAVContext::processQueryResponse(shared_ptr<CardDAVQuery> query, const 
 					clientToServerSyncDone(false, "No LinphoneFriend found in user_data field of query");
 				}
 			} break;
-			case CardDAVQuery::Type::Delete:
+			case CardDAVQuery::Type::Delete: {
+				shared_ptr<Friend> f = Friend::getSharedFromThis(static_cast<LinphoneFriend *>(query->getUserData()));
+				if (f) {
+					f->unref();
+					shared_ptr<Vcard> vcard = f->getVcard();
+					shared_ptr<FriendList> friendList = mFriendList.lock();
+					if (friendList && vcard && !vcard->getUid().empty()) friendList->clearPendingConflict(vcard->getUid());
+				}
 				clientToServerSyncDone(true, "");
-				break;
+			} break;
 			default:
 				lError() << "[CardDAV] Unknown request: " << static_cast<int>(query->mType);
 				break;
 		}
 	} else {
 		if (mWellKnownQueried) {
-			stringstream ssMsg;
-			ssMsg << "Unexpected HTTP response code: " << code;
-			if (query->isClientToServerSync()) clientToServerSyncDone(false, ssMsg.str().c_str());
-			else serverToClientSyncDone(false, ssMsg.str().c_str());
+			if (query->mIsConflictProbe) {
+				// The probe itself failed (network error, unexpected status, ...) rather than just
+				// finding the resource gone - still report the conflict, with no server data to show,
+				// instead of silently dropping it (see INTEGRATION-TEST-NOTES.md section 51.6/51.10).
+				conflictServerVersionFetched(query, {});
+			} else if ((query->mType == CardDAVQuery::Type::Put || query->mType == CardDAVQuery::Type::Delete) &&
+			           code == 412) {
+				// Optimistic-concurrency conflict: the server's copy of this vCard was modified (e.g.
+				// edited directly on the CardDAV server) since we last read its ETag, so our If-Match
+				// precondition no longer holds. Unlike a blind retry or an unconditional overwrite
+				// (both rejected in INTEGRATION-TEST-NOTES.md section 50), neither side is touched here:
+				// the server's current version is fetched aside and the user decides (section 51).
+				shared_ptr<Friend> f = Friend::getSharedFromThis(static_cast<LinphoneFriend *>(query->getUserData()));
+				if (f) {
+					f->unref();
+					LinphoneFriendListSyncConflictOperation op = query->mType == CardDAVQuery::Type::Put
+					                                                  ? LinphoneFriendListSyncConflictOperationPut
+					                                                  : LinphoneFriendListSyncConflictOperationDelete;
+					lWarning() << "[CardDAV] " << (query->mType == CardDAVQuery::Type::Put ? "PUT" : "DELETE")
+					           << " got 412 Precondition Failed for [" << f->getName()
+					           << "]: the server's copy changed since we last read it. Fetching the "
+					              "current server version (without applying it) so the user can decide.";
+					probeServerVersionForConflict(f, op);
+				} else {
+					lError() << "[CardDAV] Got 412 Precondition Failed but no Friend was found in the "
+					            "query's user_data field, cannot report the conflict";
+				}
+				clientToServerSyncDone(false, "Precondition Failed (412): a sync conflict was detected, "
+				                               "waiting for the user's decision");
+			} else {
+				stringstream ssMsg;
+				ssMsg << "Unexpected HTTP response code: " << code;
+				if (query->isClientToServerSync()) clientToServerSyncDone(false, ssMsg.str().c_str());
+				else serverToClientSyncDone(false, ssMsg.str().c_str());
+			}
 		} else {
 			lWarning() << "[CardDAV] Query HTTP result code was [" << code << "], trying well-known";
 			queryWellKnown(query);
