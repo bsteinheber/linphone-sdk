@@ -58,6 +58,7 @@ void BelCardEmail::setHandlerAndCollectors(Parser<shared_ptr<BelCardGeneric>> *p
 	if (v3) {
 		parser->setHandler("EMAIL", make_fn(BelCardGeneric::createV3<BelCardEmail>))
 		    ->setCollector("group", make_sfn(&BelCardProperty::setGroup))
+		    ->setCollector("any-param", make_sfn(&BelCardProperty::addParam))
 		    ->setCollector("TYPE-param", make_sfn(&BelCardProperty::setTypeParam))
 		    ->setCollector("EMAIL-value", make_sfn(&BelCardProperty::setValue));
 	} else {

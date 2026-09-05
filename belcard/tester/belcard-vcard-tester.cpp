@@ -797,6 +797,146 @@ static void n_v3_component_count_roundtrip_reparse(void) {
 }
 
 
+static string buildEmailTestVcard(const string &emailLine) {
+	return "BEGIN:VCARD\r\n"
+	       "VERSION:3.0\r\n"
+	       "N:Test;User;;;\r\n"
+	       "FN:Test User\r\n" +
+	       emailLine + "\r\n" + "END:VCARD\r\n";
+}
+
+// vCard 3.0 EMAIL parameters: RFC 2426 §3.3.2 restricts EMAIL's parameters to "TYPE" plus the
+// generic extension mechanism ("iana-token" / "x-name" any-param, per §4). belcard's
+// vcard3_rules previously only accepted TYPE-param ("EMAIL-PARAM = TYPE-param"), rejecting any
+// vCard 3.0 EMAIL property carrying an extension parameter. Real-world CardDAV servers
+// (observed with mailbox.org/Open-Xchange) commonly emit an "X-CN=" parameter (an Outlook/
+// Exchange-style display-name annotation) alongside TYPE - this affected 2/459 real contacts
+// in a sample. A vCard whose EMAIL property fails to match takes the whole vCard down with it,
+// since EMAIL is one alternative among the properties making up "1*property".
+//
+// The fix is two-part, mirroring how ADR/IMPP already handle this: the grammar rule itself
+// ("EMAIL-PARAM = TYPE-param / any-param") plus registering the v3 "any-param" collector in
+// BelCardEmail::setHandlerAndCollectors() (belcard_communication.cpp) - the vCard 3.0 branch
+// had no "any-param" collector at all (unlike the vCard 4.0 branch, and unlike ADR's own v3
+// branch), so without this second half a matched "any-param" would parse successfully but be
+// silently dropped on serialize rather than round-tripped, unlike TYPE-param.
+//
+// These build a full vCard and use a fresh BelCardParser(true), like vcard3_parsing() above,
+// rather than BelCardEmail::parse()/test_property(): BelCardParser::getInstance() is a
+// process-wide singleton that locks to whichever v3-ness its first caller anywhere in the test
+// binary requested, so a property-level test_property(..., true) call can silently run against
+// the 4.0 grammar depending on suite order. Constructing the parser directly avoids that.
+
+static void email_v3_plain_no_param(void) {
+	// Control case: EMAIL without any parameter must keep working unchanged.
+	string vcard = buildEmailTestVcard("EMAIL:plain@example.com");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getEmails().size(), 1, unsigned int, "%u");
+		if (!belCard->getEmails().empty()) {
+			BC_ASSERT_EQUAL(belCard->getEmails().front()->getValue().compare("plain@example.com"), 0, int, "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void email_v3_type_work_still_works(void) {
+	// Control case: the pre-existing, already-supported single-TYPE form must keep working
+	// unchanged - the new any-param alternative is only tried second and cannot shadow it.
+	string vcard = buildEmailTestVcard("EMAIL;TYPE=work:work@example.com");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getEmails().size(), 1, unsigned int, "%u");
+		if (!belCard->getEmails().empty()) {
+			BC_ASSERT_EQUAL(belCard->getEmails().front()->getValue().compare("work@example.com"), 0, int, "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void email_v3_type_pref_work_still_works(void) {
+	// Control case: the pre-existing, already-supported multi-value TYPE form must keep
+	// working unchanged.
+	string vcard = buildEmailTestVcard("EMAIL;TYPE=PREF,work:pref@example.com");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getEmails().size(), 1, unsigned int, "%u");
+		if (!belCard->getEmails().empty()) {
+			BC_ASSERT_EQUAL(belCard->getEmails().front()->getValue().compare("pref@example.com"), 0, int, "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void email_v3_x_cn_with_type_real_case(void) {
+	// The real mailbox.org/Open-Xchange case: an "X-CN=" extension parameter alongside TYPE.
+	string vcard =
+	    buildEmailTestVcard("EMAIL;X-CN=richsteinheber@yahoo.com;TYPE=PREF,work:richsteinheber@yahoo.com");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getEmails().size(), 1, unsigned int, "%u");
+		if (!belCard->getEmails().empty()) {
+			BC_ASSERT_EQUAL(
+			    belCard->getEmails().front()->getValue().compare("richsteinheber@yahoo.com"), 0, int, "%d");
+		}
+		// Round trip must preserve the X-CN parameter, not just TYPE - this is what the
+		// v3 "any-param" collector registration (not just the grammar rule) is responsible for.
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void email_v3_type_before_x_param(void) {
+	// Same combination, reversed parameter order (TYPE first, extension parameter second) -
+	// order must not matter.
+	string vcard = buildEmailTestVcard("EMAIL;TYPE=work;X-CN=Some Name:reversed@example.com");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getEmails().size(), 1, unsigned int, "%u");
+		if (!belCard->getEmails().empty()) {
+			BC_ASSERT_EQUAL(belCard->getEmails().front()->getValue().compare("reversed@example.com"), 0, int, "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void email_v3_two_x_params_without_type(void) {
+	// Control: multiple extension parameters, no TYPE at all - any-param alone must suffice.
+	string vcard = buildEmailTestVcard("EMAIL;X-CN=Some Name;X-FOO=bar:multi@example.com");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL)) {
+		BC_ASSERT_EQUAL((unsigned int)belCard->getEmails().size(), 1, unsigned int, "%u");
+		if (!belCard->getEmails().empty()) {
+			BC_ASSERT_EQUAL(belCard->getEmails().front()->getValue().compare("multi@example.com"), 0, int, "%d");
+		}
+		string serialized = belCard->toFoldedString();
+		BC_ASSERT_EQUAL(serialized.compare(vcard), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+
 static test_t tests[] = {
     TEST_NO_TAG("Folding", folding),
     TEST_NO_TAG("Unfolding", unfolding),
@@ -837,6 +977,12 @@ static test_t tests[] = {
     TEST_NO_TAG("VCard 3.0 N with empty family name and non-empty given name",
                 n_v3_component_count_empty_family_nonempty_given),
     TEST_NO_TAG("VCard 3.0 N component count roundtrip reparse", n_v3_component_count_roundtrip_reparse),
+    TEST_NO_TAG("VCard 3.0 EMAIL plain, no parameter", email_v3_plain_no_param),
+    TEST_NO_TAG("VCard 3.0 EMAIL TYPE=work still works", email_v3_type_work_still_works),
+    TEST_NO_TAG("VCard 3.0 EMAIL TYPE=PREF,work still works", email_v3_type_pref_work_still_works),
+    TEST_NO_TAG("VCard 3.0 EMAIL X-CN with TYPE, real case", email_v3_x_cn_with_type_real_case),
+    TEST_NO_TAG("VCard 3.0 EMAIL TYPE before X-param", email_v3_type_before_x_param),
+    TEST_NO_TAG("VCard 3.0 EMAIL two X-params without TYPE", email_v3_two_x_params_without_type),
 };
 
 test_suite_t vcard_test_suite = {"VCard", NULL, NULL, NULL, NULL, sizeof(tests) / sizeof(tests[0]), tests, 0, 0};
