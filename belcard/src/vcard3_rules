@@ -62,7 +62,7 @@ TEL-PARAM = TYPE-param
 TEL-VALUE = text-value
 
 EMAIL = [group "."] "EMAIL" *(";" EMAIL-PARAM) ":" EMAIL-VALUE
-EMAIL-PARAM = TYPE-param
+EMAIL-PARAM = TYPE-param / any-param
 EMAIL-VALUE = text-value
 
 MAILER = [group "."] "MAILER" *(";" MAILER-PARAM) ":" MAILER-VALUE
