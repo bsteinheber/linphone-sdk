@@ -26,7 +26,7 @@ FN-VALUE = text-value
 
 N = [group "."] "N" *(";" N-PARAM) ":" N-VALUE
 N-PARAM = any-param
-N-VALUE = N-FN ";" N-GN ";" N-AN ";" N-prefixes ";" N-suffixes
+N-VALUE = N-FN [";" N-GN [";" N-AN [";" N-prefixes [";" N-suffixes]]]]
 N-FN = text-value
 N-GN = text-value
 N-AN = text-value
