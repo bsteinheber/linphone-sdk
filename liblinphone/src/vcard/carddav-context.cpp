@@ -717,24 +717,16 @@ void CardDAVContext::vcardsPulled(const list<CardDAVResponse> &vCards) {
 				}
 
 			} else {
-				lError() << "[CardDAV] Couldn't parse vCard...";
-
-				const auto friendIt = find_if(friends.cbegin(), friends.cend(), [&](const auto &oldFriend) {
-					shared_ptr<Vcard> oldVcard = oldFriend->getVcard();
-					if (!oldVcard) return false;
-
-					const string oldUrl = oldVcard->getUrl();
-					if (oldUrl.empty()) return false;
-
-					return oldUrl.find(response.mUrl) != string::npos;
-				});
-
-				if (friendIt != friends.cend()) {
-					shared_ptr<Friend> oldFriend = *friendIt;
-					shared_ptr<Vcard> oldVcard = oldFriend->getVcard();
-					oldVcard->setEtag(response.mEtag);
-					oldFriend->saveInDb();
-				}
+				// Deliberately not advancing the local Friend's stored ETag here (and not
+				// looking it up at all, since that lookup existed only to do so): doing so
+				// would mark this server change as processed even though it wasn't - the local
+				// copy stays on its last successfully-parsed content while the ETag comparison
+				// in vcardsFetched() would report "already up-to-date" on every later sync,
+				// silently and permanently hiding the discrepancy. Leaving the local ETag
+				// unchanged means this same server entry is recognized as changed again on the
+				// next regular sync and retried, until either the parse succeeds or the server
+				// content changes again.
+				lError() << "[CardDAV] Couldn't parse vCard, keeping local ETag unchanged so it's retried next sync";
 			}
 		}
 	}
