@@ -491,6 +491,19 @@ void CardDAVContext::processQueryResponse(shared_ptr<CardDAVQuery> query, const 
 							lInfo() << "[CardDAV] eTag for updated vCard is [" << etag << "]";
 						}
 						vcard->setEtag(etag);
+						// Persist the confirmed new ETag: until now, a successful PUT's response ETag was
+						// only ever kept in the in-memory Vcard object (via setEtag() above) - never
+						// written back to the local database. friend.cpp's Friend::done() only calls
+						// saveInDb() at the point of a *local* edit, and this success path never called it
+						// at all, so the DB kept whatever ETag was there before this PUT (usually the one
+						// from the last server pull). A subsequent PUT for the same contact would then use
+						// that stale DB-persisted ETag as If-Match after an app restart (mDirtyFriendsToUpdate
+						// itself is not persisted either, but the Vcard object loaded from DB on next
+						// startup would carry the stale ETag as its starting point), needlessly risking a
+						// 412 that a merely-in-memory-vs-DB mismatch caused, not a real server-side change.
+						// See INTEGRATION-TEST-NOTES.md section 47.4 for the original finding (independent
+						// of, and a prerequisite for, the sync-conflict-resolution work built on top of it).
+						f->saveInDb();
 						clientToServerSyncDone(true, "");
 					} else {
 						// For some reason, server didn't return the eTag of the updated/created vCard
