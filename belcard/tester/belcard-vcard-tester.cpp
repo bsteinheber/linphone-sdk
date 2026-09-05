@@ -636,6 +636,167 @@ static void url_v3_https_scheme_still_works(void) {
 	delete (parser);
 }
 
+static string buildNTestVcard(const string &nLine) {
+	return "BEGIN:VCARD\r\n"
+	       "VERSION:3.0\r\n" +
+	       nLine + "\r\n" + "FN:Test User\r\n" + "END:VCARD\r\n";
+}
+
+// vCard 3.0 N-value component count: RFC 2426 §3.1.1 defines "N" as having up to five
+// components (family name, given name, additional names, honorific prefixes, honorific
+// suffixes), separated by ";", with trailing components allowed to be omitted entirely
+// rather than left as empty fields - the same rationale already fixed for ADR-value in
+// fix/belcard-vcard3-adr-component-count. belcard's vcard3_rules previously required all
+// five components to be present ("N-FN \";\" N-GN \";\" N-AN \";\" N-prefixes \";\"
+// N-suffixes"), rejecting any vCard 3.0 N value with fewer - real-world CardDAV servers
+// (observed with mailbox.org/Open-Xchange) commonly emit such shortened N values once a
+// contact has been edited server-side, e.g. "N:Clemens;Voll" instead of
+// "N:Clemens;Voll;;;". This affected 12/459 real contacts in a sample where the contact had
+// been recently edited on the server (0/459 at the time the address book was first
+// exported, since belcard's own serializer always writes the full five-component form -
+// the gap only surfaces once a differently-behaving server writes the vCard).
+//
+// These build a full vCard and use a fresh BelCardParser(true), like vcard3_parsing() above,
+// rather than BelCardName::parse()/test_property(): BelCardParser::getInstance() is a
+// process-wide singleton that locks to whichever v3-ness its first caller anywhere in the
+// test binary requested, so a property-level test_property(..., true) call can silently run
+// against the 4.0 grammar depending on suite order. Constructing the parser directly avoids
+// that.
+
+static void n_v3_component_count_two(void) {
+	// The real-world case: only family and given name, no trailing separators at all.
+	string vcard = buildNTestVcard("N:Clemens;Voll");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL) && BC_ASSERT_TRUE(belCard->getName() != NULL)) {
+		BC_ASSERT_EQUAL(belCard->getName()->getFamilyName().compare("Clemens"), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard->getName()->getGivenName().compare("Voll"), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getAdditionalName().size(), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getPrefixes().size(), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getSuffixes().size(), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void n_v3_component_count_two_trailing_one_semi(void) {
+	string vcard = buildNTestVcard("N:Clemens;Voll;");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL) && BC_ASSERT_TRUE(belCard->getName() != NULL)) {
+		BC_ASSERT_EQUAL(belCard->getName()->getFamilyName().compare("Clemens"), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard->getName()->getGivenName().compare("Voll"), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getAdditionalName().size(), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void n_v3_component_count_two_trailing_two_semi(void) {
+	string vcard = buildNTestVcard("N:Clemens;Voll;;");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL) && BC_ASSERT_TRUE(belCard->getName() != NULL)) {
+		BC_ASSERT_EQUAL(belCard->getName()->getFamilyName().compare("Clemens"), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard->getName()->getGivenName().compare("Voll"), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getAdditionalName().size(), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getPrefixes().size(), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void n_v3_component_count_full_five(void) {
+	// Control case: the full, already-supported five-component form (with three empty
+	// trailing components) must keep parsing unchanged - no regression from relaxing the
+	// previous, incorrect requirement of exactly five components.
+	string vcard = buildNTestVcard("N:Clemens;Voll;;;");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL) && BC_ASSERT_TRUE(belCard->getName() != NULL)) {
+		BC_ASSERT_EQUAL(belCard->getName()->getFamilyName().compare("Clemens"), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard->getName()->getGivenName().compare("Voll"), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getAdditionalName().size(), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getPrefixes().size(), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getSuffixes().size(), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void n_v3_component_count_all_five_filled(void) {
+	// A fully-populated five-component name must keep parsing correctly.
+	string vcard = buildNTestVcard("N:Steinheber;Bernhard;Michael;Dr.;Jr.");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL) && BC_ASSERT_TRUE(belCard->getName() != NULL)) {
+		BC_ASSERT_EQUAL(belCard->getName()->getFamilyName().compare("Steinheber"), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard->getName()->getGivenName().compare("Bernhard"), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard->getName()->getAdditionalName().compare("Michael"), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard->getName()->getPrefixes().compare("Dr."), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard->getName()->getSuffixes().compare("Jr."), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void n_v3_component_count_family_only_short_form(void) {
+	// Only the mandatory first component, no separators at all.
+	string vcard = buildNTestVcard("N:Steinheber");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL) && BC_ASSERT_TRUE(belCard->getName() != NULL)) {
+		BC_ASSERT_EQUAL(belCard->getName()->getFamilyName().compare("Steinheber"), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getGivenName().size(), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getAdditionalName().size(), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getPrefixes().size(), 0, int, "%d");
+		BC_ASSERT_EQUAL((int)belCard->getName()->getSuffixes().size(), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void n_v3_component_count_empty_family_nonempty_given(void) {
+	// Real, anonymized mailbox.org/Open-Xchange pattern for organization-as-contact entries:
+	// empty family name, non-empty given name (which holds the organization's display name).
+	string vcard = buildNTestVcard("N:;ADAC Pannenhilfe");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (BC_ASSERT_TRUE(belCard != NULL) && BC_ASSERT_TRUE(belCard->getName() != NULL)) {
+		BC_ASSERT_EQUAL((int)belCard->getName()->getFamilyName().size(), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard->getName()->getGivenName().compare("ADAC Pannenhilfe"), 0, int, "%d");
+	}
+	delete (parser);
+}
+
+static void n_v3_component_count_roundtrip_reparse(void) {
+	// Parse -> serialize -> reparse must preserve a shortened, two-component N value
+	// unchanged (the serializer always re-emits the full five-component form, matching what
+	// belcard's own client already writes on PUT - this must stay stable across repeated
+	// round trips).
+	string vcard = buildNTestVcard("N:Clemens;Voll");
+
+	BelCardParser *parser = new BelCardParser(true);
+	shared_ptr<BelCard> belCard = parser->parseOne(vcard);
+	if (!BC_ASSERT_TRUE(belCard != NULL)) {
+		delete (parser);
+		return;
+	}
+	string serialized = belCard->toFoldedString();
+	delete (parser);
+
+	BelCardParser *parser2 = new BelCardParser(true);
+	shared_ptr<BelCard> belCard2 = parser2->parseOne(serialized);
+	if (BC_ASSERT_TRUE(belCard2 != NULL) && BC_ASSERT_TRUE(belCard2->getName() != NULL)) {
+		BC_ASSERT_EQUAL(belCard2->getName()->getFamilyName().compare("Clemens"), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard2->getName()->getGivenName().compare("Voll"), 0, int, "%d");
+		BC_ASSERT_EQUAL(belCard2->toFoldedString().compare(serialized), 0, int, "%d");
+	}
+	delete (parser2);
+}
+
+
 static test_t tests[] = {
     TEST_NO_TAG("Folding", folding),
     TEST_NO_TAG("Unfolding", unfolding),
@@ -665,6 +826,17 @@ static test_t tests[] = {
     TEST_NO_TAG("VCard 3.0 URL without scheme roundtrip reparse", url_v3_without_scheme_roundtrip_reparse),
     TEST_NO_TAG("VCard 3.0 URL http scheme still works", url_v3_http_scheme_still_works),
     TEST_NO_TAG("VCard 3.0 URL https scheme still works", url_v3_https_scheme_still_works),
+    TEST_NO_TAG("VCard 3.0 N with two components", n_v3_component_count_two),
+    TEST_NO_TAG("VCard 3.0 N with two components and one trailing semicolon",
+                n_v3_component_count_two_trailing_one_semi),
+    TEST_NO_TAG("VCard 3.0 N with two components and two trailing semicolons",
+                n_v3_component_count_two_trailing_two_semi),
+    TEST_NO_TAG("VCard 3.0 N with full five components", n_v3_component_count_full_five),
+    TEST_NO_TAG("VCard 3.0 N with all five components filled", n_v3_component_count_all_five_filled),
+    TEST_NO_TAG("VCard 3.0 N with only family name, short form", n_v3_component_count_family_only_short_form),
+    TEST_NO_TAG("VCard 3.0 N with empty family name and non-empty given name",
+                n_v3_component_count_empty_family_nonempty_given),
+    TEST_NO_TAG("VCard 3.0 N component count roundtrip reparse", n_v3_component_count_roundtrip_reparse),
 };
 
 test_suite_t vcard_test_suite = {"VCard", NULL, NULL, NULL, NULL, sizeof(tests) / sizeof(tests[0]), tests, 0, 0};
