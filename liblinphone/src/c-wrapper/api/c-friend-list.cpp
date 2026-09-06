@@ -248,6 +248,15 @@ bctbx_list_t *linphone_friend_list_get_pending_conflict_uids(const LinphoneFrien
 	return L_GET_C_LIST_FROM_CPP_LIST(FriendList::toCpp(list)->getPendingConflictUids());
 }
 
+LinphoneFriendListSyncConflictOperation
+linphone_friend_list_get_pending_conflict_operation(const LinphoneFriendList *list, const char *vcard_uid) {
+	if (!list) {
+		ms_error("List is null, this is not expected!");
+		return LinphoneFriendListSyncConflictOperationPut;
+	}
+	return FriendList::toCpp(list)->getPendingConflictOperation(L_C_TO_STRING(vcard_uid));
+}
+
 void linphone_friend_list_synchronize_friends_from_server(LinphoneFriendList *list) {
 	if (!list) {
 		ms_error("List is null, this is not expected!");

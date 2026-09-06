@@ -484,6 +484,22 @@ LINPHONE_PUBLIC void linphone_friend_list_resolve_sync_conflict(LinphoneFriendLi
 LINPHONE_PUBLIC bctbx_list_t *linphone_friend_list_get_pending_conflict_uids(const LinphoneFriendList *friend_list);
 
 /**
+ * Returns which CardDAV operation (upload/edit or delete) the pending synchronization conflict
+ * for a given vCard UID was detected on - use together with
+ * linphone_friend_list_get_pending_conflict_uids() to learn more about a UID it already reported
+ * as pending, e.g. to pick the right conflict dialog wording, without needing the full internal
+ * conflict state exposed.
+ * @param friend_list #LinphoneFriendList object. @notnil
+ * @param vcard_uid The vCard UID to look up, as returned by
+ * linphone_friend_list_get_pending_conflict_uids(). @notnil
+ * @return The operation the pending conflict was reported with, or
+ * #LinphoneFriendListSyncConflictOperationPut as a defensive default if there is no pending
+ * conflict for this UID.
+ */
+LINPHONE_PUBLIC LinphoneFriendListSyncConflictOperation
+linphone_friend_list_get_pending_conflict_operation(const LinphoneFriendList *friend_list, const char *vcard_uid);
+
+/**
  * Returns the #LinphoneCore object attached to this LinphoneFriendList.
  * @param friend_list #LinphoneFriendList object. @notnil
  * @return a #LinphoneCore object @maybenil

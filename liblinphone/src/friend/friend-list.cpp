@@ -529,6 +529,10 @@ std::list<std::string> FriendList::getPendingConflictUids() const {
 	return {};
 }
 
+LinphoneFriendListSyncConflictOperation FriendList::getPendingConflictOperation(const std::string &) const {
+	return LinphoneFriendListSyncConflictOperationPut;
+}
+
 #endif /* VCARD_ENABLED */
 
 void FriendList::updateRevision(const string &revision) {
@@ -1321,6 +1325,12 @@ std::list<std::string> FriendList::getPendingConflictUids() const {
 	std::list<std::string> uids;
 	for (const auto &entry : mPendingConflicts) uids.push_back(entry.first);
 	return uids;
+}
+
+LinphoneFriendListSyncConflictOperation FriendList::getPendingConflictOperation(const std::string &vcardUid) const {
+	auto it = mPendingConflicts.find(vcardUid);
+	if (it == mPendingConflicts.end()) return LinphoneFriendListSyncConflictOperationPut;
+	return it->second.operation;
 }
 
 void FriendList::clearPendingConflict(const std::string &vcardUid) {

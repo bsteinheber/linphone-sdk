@@ -145,6 +145,13 @@ public:
 	// conflicts arrived at once) instead of relying solely on that one-shot callback. See
 	// INTEGRATION-TEST-NOTES.md section 58/59. Not persisted - same lifetime as mPendingConflicts.
 	std::list<std::string> getPendingConflictUids() const;
+	// Which operation (Put/Delete) the pending conflict for this UID was reported with - lets a
+	// caller that already knows a UID is pending (via getPendingConflictUids() above) also learn
+	// which kind of conflict it is, e.g. to pick the right dialog wording, without needing the
+	// full PendingConflict struct exposed. Defensive default (Put) for an unknown/not-pending UID,
+	// same fallback convention as Friend::getNeedsPushOperation(). See INTEGRATION-TEST-NOTES.md
+	// section 62.4/62.9.
+	LinphoneFriendListSyncConflictOperation getPendingConflictOperation(const std::string &vcardUid) const;
 
 	const std::string &getRevision() const {
 		return mRevision;
