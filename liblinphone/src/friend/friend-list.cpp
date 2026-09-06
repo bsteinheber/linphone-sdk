@@ -903,15 +903,24 @@ void FriendList::parseMultipartRelatedBody(BCTBX_UNUSED(const std::shared_ptr<co
 
 void FriendList::deleteFriend(const std::shared_ptr<Friend> &lf, bool removeFromServer) {
 #ifdef VCARD_ENABLED
-	if (lf && databaseStorageEnabled()) lf->removeFromDb();
-	if (removeFromServer && getType() == LinphoneFriendListTypeCardDAV) {
-		std::shared_ptr<Vcard> vcard = lf->getVcard();
-		if (vcard && !vcard->getUid().empty()) {
-			createCardDavContextIfNotDoneYet();
-			LINPHONE_HYBRID_OBJECT_INVOKE_CBS(FriendList, this, linphone_friend_list_cbs_get_sync_status_changed,
-			                                  LinphoneFriendListSyncStarted, nullptr);
-			mCardDavContext->deleteVcard(lf);
-		}
+	std::shared_ptr<Vcard> vcard = lf ? lf->getVcard() : nullptr;
+	bool deferRemoval =
+	    lf && removeFromServer && getType() == LinphoneFriendListTypeCardDAV && vcard && !vcard->getUid().empty();
+	if (deferRemoval) {
+		// Don't remove the DB row yet - the server hasn't confirmed the delete. Keep it, marked
+		// as a pending Delete, so a crash/restart before that confirmation can retry it, or, if
+		// the server changed independently in the meantime, report a Delete conflict instead of
+		// silently resurrecting the contact on the next sync. See INTEGRATION-TEST-NOTES.md
+		// section 58/59; the row is finally removed once the server actually confirms the
+		// delete (CardDAVContext::processQueryResponse()'s Delete-success handling).
+		lf->setNeedsPush(LinphoneFriendListSyncConflictOperationDelete);
+		if (databaseStorageEnabled()) lf->saveInDb();
+		createCardDavContextIfNotDoneYet();
+		LINPHONE_HYBRID_OBJECT_INVOKE_CBS(FriendList, this, linphone_friend_list_cbs_get_sync_status_changed,
+		                                  LinphoneFriendListSyncStarted, nullptr);
+		mCardDavContext->deleteVcard(lf);
+	} else if (lf && databaseStorageEnabled()) {
+		lf->removeFromDb();
 	}
 #else
 	lDebug() << "FriendList::removeFriend(" << lf->toC() << ", " << removeFromServer << ")";

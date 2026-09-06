@@ -548,6 +548,10 @@ void CardDAVContext::processQueryResponse(shared_ptr<CardDAVQuery> query, const 
 					// with useLocalVersion=true), the conflict is now resolved. Harmless no-op otherwise.
 					shared_ptr<FriendList> friendList = mFriendList.lock();
 					if (friendList && !vcard->getUid().empty()) friendList->clearPendingConflict(vcard->getUid());
+					// The server has now confirmed this exact content - the pending-push marker set
+					// in Friend::done()/FriendList::deleteFriend() is resolved. See
+					// INTEGRATION-TEST-NOTES.md section 58/59.
+					f->clearNeedsPush();
 
 					string etag = response.getHeaderValue("ETag");
 					if (!etag.empty()) {
@@ -562,6 +566,10 @@ void CardDAVContext::processQueryResponse(shared_ptr<CardDAVQuery> query, const 
 						f->saveInDb();
 						clientToServerSyncDone(true, "");
 					} else {
+						// Persist the cleared pending-push marker right away rather than leaving it to
+						// whichever codepath eventually applies the re-fetched vCard below - a crash in
+						// between would otherwise leave it set despite the PUT having already succeeded.
+						f->saveInDb();
 						// For some reason, server didn't return the eTag of the updated/created vCard
 						// We need to do a GET on the vCard to get the correct one
 						list<CardDAVResponse> list;
@@ -575,13 +583,7 @@ void CardDAVContext::processQueryResponse(shared_ptr<CardDAVQuery> query, const 
 				}
 			} break;
 			case CardDAVQuery::Type::Delete: {
-				shared_ptr<Friend> f = Friend::getSharedFromThis(static_cast<LinphoneFriend *>(query->getUserData()));
-				if (f) {
-					f->unref();
-					shared_ptr<Vcard> vcard = f->getVcard();
-					shared_ptr<FriendList> friendList = mFriendList.lock();
-					if (friendList && vcard && !vcard->getUid().empty()) friendList->clearPendingConflict(vcard->getUid());
-				}
+				finalizeConfirmedDelete(query);
 				clientToServerSyncDone(true, "");
 			} break;
 			default:
@@ -595,6 +597,13 @@ void CardDAVContext::processQueryResponse(shared_ptr<CardDAVQuery> query, const 
 				// finding the resource gone - still report the conflict, with no server data to show,
 				// instead of silently dropping it (see INTEGRATION-TEST-NOTES.md section 51.6/51.10).
 				conflictServerVersionFetched(query, {});
+			} else if (query->mType == CardDAVQuery::Type::Delete && code == 404) {
+				// A deferred delete-retry (FriendList::deleteFriend(), possibly reconstructed from
+				// the DB after a restart - see INTEGRATION-TEST-NOTES.md section 58/59) found the
+				// contact already gone server-side: nothing left to delete, so this is a confirmed
+				// success, not a failure to keep retrying forever.
+				finalizeConfirmedDelete(query);
+				clientToServerSyncDone(true, "");
 			} else if ((query->mType == CardDAVQuery::Type::Put || query->mType == CardDAVQuery::Type::Delete) &&
 			           code == 412) {
 				// Optimistic-concurrency conflict: the server's copy of this vCard was modified (e.g.
@@ -631,6 +640,17 @@ void CardDAVContext::processQueryResponse(shared_ptr<CardDAVQuery> query, const 
 			return; // Prevents deleting the query
 		}
 	}
+}
+
+void CardDAVContext::finalizeConfirmedDelete(const shared_ptr<CardDAVQuery> &query) {
+	shared_ptr<Friend> f = Friend::getSharedFromThis(static_cast<LinphoneFriend *>(query->getUserData()));
+	if (!f) return;
+	f->unref();
+	shared_ptr<Vcard> vcard = f->getVcard();
+	shared_ptr<FriendList> friendList = mFriendList.lock();
+	if (friendList && vcard && !vcard->getUid().empty()) friendList->clearPendingConflict(vcard->getUid());
+	f->clearNeedsPush();
+	f->removeFromDb();
 }
 
 void CardDAVContext::serverToClientSyncDone(bool success, const string &msg) {

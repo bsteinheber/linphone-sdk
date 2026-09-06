@@ -22,6 +22,7 @@
 #define _L_FRIEND_H_
 
 #include <memory>
+#include <optional>
 
 #include "c-wrapper/c-wrapper.h"
 #include "chat/chat-room/abstract-chat-room.h"
@@ -187,6 +188,17 @@ private:
 	void removeIncomingSubscription(SalOp *op);
 	void saveInDb();
 	const std::string &sipUriToPhoneNumber(const std::string &uri) const;
+
+	// Persisted "not yet confirmed by the CardDAV server" marker - see
+	// INTEGRATION-TEST-NOTES.md section 58/59. std::nullopt means no pending push; a value
+	// means a Put (create/update) or Delete is still outstanding. Deliberately distinct from
+	// FriendList::mDirtyFriendsToUpdate, which is a pure runtime "still needs to be sent"
+	// queue and answers a different question ("is this queued") than this field ("was this
+	// confirmed") - this field must survive a restart, mDirtyFriendsToUpdate does not.
+	bool needsPush() const;
+	LinphoneFriendListSyncConflictOperation getNeedsPushOperation() const;
+	void setNeedsPush(LinphoneFriendListSyncConflictOperation operation);
+	void clearNeedsPush();
 	void unsubscribe();
 	void updateSubscribes(bool onlyWhenRegistered);
 
@@ -211,6 +223,7 @@ private:
 	long long mStorageId = -1;
 	int mRcIndex = -1;
 	bool mIsReadOnly = false;
+	std::optional<LinphoneFriendListSyncConflictOperation> mNeedsPush;
 
 	SalPresenceOp *mOutSub = nullptr;
 	std::list<SalOp *> mInSubs; /* There can be multiple instances of a same Friend that subscribe to our presence. */

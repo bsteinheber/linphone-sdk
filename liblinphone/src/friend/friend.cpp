@@ -677,6 +677,12 @@ void Friend::done() {
 			if (mFriendList && mFriendList->getType() == LinphoneFriendListTypeCardDAV) {
 				lInfo() << "Friend's vCard's md5 has changed, marking it as dirty to schedule an update on remote "
 				           "CardDAV server";
+				// Persisted marker (INTEGRATION-TEST-NOTES.md section 58/59): this Friend's local
+				// content is not yet confirmed by the server. Set unconditionally here, regardless of
+				// whether a conflict is already pending for it (unlike the dirty-queue guard below) -
+				// saveInDb() a few lines down persists it either way, and it must survive a restart
+				// even when the actual network push is deferred/blocked by an open conflict.
+				setNeedsPush(LinphoneFriendListSyncConflictOperationPut);
 			}
 			mVcard->cleanCache();
 			if (mFriendList) {
@@ -695,6 +701,22 @@ void Friend::done() {
 	}
 	apply();
 	if (mFriendList) saveInDb();
+}
+
+bool Friend::needsPush() const {
+	return mNeedsPush.has_value();
+}
+
+LinphoneFriendListSyncConflictOperation Friend::getNeedsPushOperation() const {
+	return mNeedsPush.value_or(LinphoneFriendListSyncConflictOperationPut);
+}
+
+void Friend::setNeedsPush(LinphoneFriendListSyncConflictOperation operation) {
+	mNeedsPush = operation;
+}
+
+void Friend::clearNeedsPush() {
+	mNeedsPush.reset();
 }
 
 void Friend::edit() {

@@ -89,6 +89,11 @@ private:
 	void setSchemeAndHostIfNotDoneYet(std::shared_ptr<CardDAVQuery> query);
 	void processRedirect(std::shared_ptr<CardDAVQuery> query, const std::string &location);
 	void processQueryResponse(std::shared_ptr<CardDAVQuery> query, const HttpResponse &response);
+	// Shared by a confirmed 2xx Delete response and a 404 on a delete-retry (already gone
+	// server-side counts as success too) - see INTEGRATION-TEST-NOTES.md section 58/59: clears
+	// any pending conflict/pending-push marker and finally removes the DB row that
+	// FriendList::deleteFriend() deliberately kept until now.
+	void finalizeConfirmedDelete(const std::shared_ptr<CardDAVQuery> &query);
 	void serverToClientSyncDone(bool success, const std::string &msg);
 	void vcardsFetched(const std::list<CardDAVResponse> &vCards);
 	void updateVcardFromResponse(std::shared_ptr<Vcard> &vcard, const CardDAVResponse &response) const;

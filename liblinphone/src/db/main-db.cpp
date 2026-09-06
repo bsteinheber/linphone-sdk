@@ -1019,6 +1019,10 @@ long long MainDbPrivate::insertOrUpdateFriend(const std::shared_ptr<Friend> &f) 
 	std::string vcardUrl = vcard ? vcard->getUrl() : "";
 	int presenceReceived = f->isPresenceReceived() ? 1 : 0;
 	int starred = f->getStarred() ? 1 : 0;
+	// See INTEGRATION-TEST-NOTES.md section 58/59: NULL = no pending push, otherwise the
+	// LinphoneFriendListSyncConflictOperation value (Put=0/Delete=1) as an int.
+	int needsPush = f->needsPush() ? static_cast<int>(f->getNeedsPushOperation()) : 0;
+	soci::indicator needsPushIndicator = f->needsPush() ? soci::i_ok : soci::i_null;
 
 	std::shared_ptr<Address> addr = f->getAddress();
 	long long sipAddressId = -1;
@@ -1035,24 +1039,28 @@ long long MainDbPrivate::insertOrUpdateFriend(const std::shared_ptr<Friend> &f) 
 		    << "UPDATE friend SET "
 		       "friends_list_id = :friendListId, sip_address_id = :sipAddressId, subscribe_policy = :subscribePolicy, "
 		       "send_subscribe = :sendSubscribe, ref_key = :refKey, v_card = :vcardStr, v_card_etag = :vcardEtag, "
-		       "v_card_sync_uri = :vcardUrl, presence_received = :presenceReceived, starred = :starred "
+		       "v_card_sync_uri = :vcardUrl, presence_received = :presenceReceived, starred = :starred, "
+		       "v_card_needs_push = :needsPush "
 		       "WHERE id = :friendId",
 		    soci::use(friendListId), soci::use(sipAddressId, sipAddressIndicator), soci::use(subscribePolicy),
 		    soci::use(sendSubscribe), soci::use(refKey), soci::use(vcardStr), soci::use(vcardEtag), soci::use(vcardUrl),
-		    soci::use(presenceReceived), soci::use(starred), soci::use(friendId);
+		    soci::use(presenceReceived), soci::use(starred), soci::use(needsPush, needsPushIndicator),
+		    soci::use(friendId);
 	} else {
 		lInfo() << "Insert new friend in database: " << f->getName();
 
 		*dbSession.getBackendSession() << "INSERT INTO friend ("
 		                                  "friends_list_id, sip_address_id, subscribe_policy, send_subscribe, ref_key, "
-		                                  "v_card, v_card_etag, v_card_sync_uri, presence_received, starred"
+		                                  "v_card, v_card_etag, v_card_sync_uri, presence_received, starred, "
+		                                  "v_card_needs_push"
 		                                  ") VALUES ("
 		                                  ":friendListId, :sipAddressId, :subscribePolicy, :sendSubscribe, :refKey, "
-		                                  ":vcardStr, :vcardEtag, :vcardUrl, :presenceReceived, :starred"
+		                                  ":vcardStr, :vcardEtag, :vcardUrl, :presenceReceived, :starred, "
+		                                  ":needsPush"
 		                                  ")",
 		    soci::use(friendListId), soci::use(sipAddressId, sipAddressIndicator), soci::use(subscribePolicy),
 		    soci::use(sendSubscribe), soci::use(refKey), soci::use(vcardStr), soci::use(vcardEtag), soci::use(vcardUrl),
-		    soci::use(presenceReceived), soci::use(starred);
+		    soci::use(presenceReceived), soci::use(starred), soci::use(needsPush, needsPushIndicator);
 
 		friendId = dbSession.getLastInsertId();
 	}
@@ -2526,7 +2534,7 @@ std::list<std::shared_ptr<Friend>> MainDbPrivate::getFriends(const std::shared_p
 	soci::rowset<soci::row> rows =
 	    (session->prepare
 	         << "SELECT id, sip_address_id, subscribe_policy, send_subscribe, ref_key, v_card, v_card_etag, "
-	            "v_card_sync_uri, presence_received, starred "
+	            "v_card_sync_uri, presence_received, starred, v_card_needs_push "
 	            "FROM friend "
 	            "WHERE friends_list_id = :dbFriendListId "
 	            "ORDER BY id",
@@ -2574,6 +2582,10 @@ std::shared_ptr<Friend> MainDbPrivate::selectFriend(const soci::row &row) const 
 	f->mPresenceReceived = !!row.get<int>(8);
 	f->setStarred(!!row.get<int>(9));
 	f->mStorageId = dbFriendId;
+	// See INTEGRATION-TEST-NOTES.md section 58/59: NULL column = no pending push.
+	if (row.get_indicator(10) == soci::i_ok) {
+		f->setNeedsPush(static_cast<LinphoneFriendListSyncConflictOperation>(row.get<int>(10)));
+	}
 
 	return f;
 }
@@ -3474,6 +3486,26 @@ void MainDbPrivate::updateSchema() {
 		                ") " +
 		                charset;
 	}
+
+	// Persisted "not yet confirmed by the CardDAV server" marker for a Friend's current local
+	// vCard content - see INTEGRATION-TEST-NOTES.md section 58/59. NULL = no pending push;
+	// 0 = LinphoneFriendListSyncConflictOperationPut (create/update); 1 =
+	// LinphoneFriendListSyncConflictOperationDelete - same encoding as that C enum. Added via
+	// the unconditional try/catch ALTER TABLE pattern already used above for
+	// 'ephemeral_not_read_lifetime'/'not_read_lifetime' rather than a new db_module_version
+	// gate, per this project's own documented preference (see the comment a few lines above
+	// about dropping the table-version mechanism from DB version 21 onward). Runs
+	// unconditionally at every startup; a pre-existing database simply gets the column added
+	// once, with every existing row defaulting to NULL (= "no known pending push"), which is
+	// the safe, conservative assumption for contacts that were already successfully
+	// synchronized before this feature existed.
+	try {
+		*session << "ALTER TABLE friend ADD COLUMN v_card_needs_push TINYINT NULL DEFAULT NULL";
+	} catch (const soci::soci_error &e) {
+		lDebug() << "Caught exception " << e.what() << ": Column 'v_card_needs_push' already exists in table "
+		                                                "'friend'";
+	}
+
 	// ephemeral_enabled is deprecated. Update ephemeral_messages_lifetime from the enable value to keep previous
 	// deactivation.
 	*session << "UPDATE chat_room SET ephemeral_messages_lifetime = 0, ephemeral_messages_not_read_lifetime=0 WHERE "
