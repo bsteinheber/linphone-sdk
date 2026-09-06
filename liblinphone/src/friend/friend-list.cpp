@@ -466,9 +466,33 @@ void FriendList::updateDirtyFriends() {
 	std::list<std::shared_ptr<Friend>> remainingDirtyFriends;
 
 	for (const auto &lf : mDirtyFriendsToUpdate) {
+		std::shared_ptr<Vcard> vcard = lf->getVcard();
+		std::string uid = vcard ? vcard->getUid() : std::string();
+		// TOCTOU guard (INTEGRATION-TEST-NOTES.md section 57/A, 58/59): Friend::done() only
+		// checks hasPendingConflict() at edit time, up to a second before this periodic flush
+		// actually sends anything - a conflict may have become pending for this UID since then
+		// (e.g. a second, independent edit queued just before the first one's PUT came back
+		// with a 412). Leave it queued rather than sending it out from under an open conflict;
+		// it is retried automatically once the conflict is resolved and this UID's entry is
+		// simply still here on the next tick - no separate requeue bookkeeping needed, and
+		// other, unrelated dirty friends below are processed normally regardless.
+		if (!uid.empty() && hasPendingConflict(uid)) {
+			remainingDirtyFriends.push_back(lf);
+			continue;
+		}
 		LINPHONE_HYBRID_OBJECT_INVOKE_CBS(FriendList, this, linphone_friend_list_cbs_get_sync_status_changed,
 		                                  LinphoneFriendListSyncStarted, nullptr);
-		bool started = mCardDavContext->putVcard(lf);
+		bool started;
+		if (lf->needsPush() && lf->getNeedsPushOperation() == LinphoneFriendListSyncConflictOperationDelete) {
+			// A pending Delete reconstructed from the DB (FriendList::setFriends()) - deleteVcard()
+			// has no synchronous "did it start" signal, unlike putVcard(); treat it as started,
+			// matching deleteFriend()'s pre-existing behavior of never retrying a delete it
+			// couldn't even start.
+			mCardDavContext->deleteVcard(lf);
+			started = true;
+		} else {
+			started = mCardDavContext->putVcard(lf);
+		}
 		if (!started) {
 			remainingDirtyFriends.push_back(lf);
 		}
@@ -1170,7 +1194,31 @@ void FriendList::sendListSubscriptionWithoutBody(const std::shared_ptr<Address> 
 }
 
 void FriendList::setFriends(const std::list<std::shared_ptr<Friend>> &friends) {
+#ifdef VCARD_ENABLED
+	// A Friend loaded from the DB with a pending, not-yet-server-confirmed Put/Delete (see
+	// INTEGRATION-TEST-NOTES.md section 58/59) is handed to the same retry queue an
+	// interrupted live edit/delete already uses, so the next updateDirtyFriends() tick (or the
+	// conflict check in CardDAVContext::vcardsPulled()) picks it up exactly like a fresh,
+	// same-session 412 would - this is how a conflict/retry left pending across a restart gets
+	// reconstructed, without persisting the PendingConflict itself. A pending Delete is on top
+	// of that kept out of the normally visible friends list: it must never reappear as an
+	// ordinary contact just because the server hasn't confirmed the deletion yet.
+	std::list<std::shared_ptr<Friend>> visibleFriends;
+	for (const auto &f : friends) {
+		if (f->needsPush()) {
+			if (f->getNeedsPushOperation() != LinphoneFriendListSyncConflictOperationDelete) {
+				visibleFriends.push_back(f); // a pending edit is still a real, visible contact
+			}
+			mDirtyFriendsToUpdate.push_back(f);
+			mBctbxDirtyFriendsToUpdate = bctbx_list_append(mBctbxDirtyFriendsToUpdate, f->toC());
+		} else {
+			visibleFriends.push_back(f);
+		}
+	}
+	mFriendsList.mList = visibleFriends;
+#else
 	mFriendsList.mList = friends;
+#endif
 }
 
 void FriendList::updateSubscriptions() {

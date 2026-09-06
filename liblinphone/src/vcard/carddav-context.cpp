@@ -710,6 +710,22 @@ void CardDAVContext::vcardsFetched(const list<CardDAVResponse> &vCards) {
 			return Utils::endsWith(vcard->getUrl(), response.mUrl);
 		});
 		if (responseIt == vCardsToPull.cend()) {
+			if (f->needsPush()) {
+				// This Friend still has an unconfirmed local Put/Delete (INTEGRATION-TEST-NOTES.md
+				// section 58/59) - unlike an ordinary, already-confirmed contact that the server no
+				// longer lists, silently removing it here ("Fall F") would discard a local change
+				// that was never actually pushed. A brand-new, never-yet-synced local contact
+				// (empty URL, "Fall D") naturally can't appear in the server's listing yet either -
+				// there is simply nothing to remove or conflict with, its own first CREATE attempt
+				// (not this regular pull) is what will actually reach the server.
+				if (vcard && !vcard->getUrl().empty()) {
+					lInfo() << "[CardDAV] Local friend [" << f->getName()
+					        << "] isn't in the remote vCard list anymore, but still has an "
+					           "unconfirmed local change - reporting a conflict instead of removing it";
+					friendList->reportSyncConflict(f, nullptr, "", f->getNeedsPushOperation());
+				}
+				continue;
+			}
 			lInfo() << "[CardDAV] Local friend [" << f->getName() << "] with eTag [" << (vcard ? vcard->getEtag() : "")
 			        << "] isn't in the remote vCard list, will be removed";
 			friendsToRemove.push_back(f);
@@ -830,10 +846,28 @@ void CardDAVContext::vcardsPulled(const list<CardDAVResponse> &vCards) {
 						// server's favor without asking - just refresh what the (still open)
 						// conflict knows about the server's current state instead.
 						shared_ptr<Vcard> oldFriendVcardForUid = oldFriend->getVcard();
-						if (oldFriendVcardForUid &&
-						    friendList->refreshPendingConflictIfAny(oldFriendVcardForUid->getUid(), vcard,
-						                                            vcard->getEtag()))
-							continue;
+						if (oldFriendVcardForUid) {
+							const string &uidForUid = oldFriendVcardForUid->getUid();
+							if (friendList->refreshPendingConflictIfAny(uidForUid, vcard, vcard->getEtag())) continue;
+							// No conflict was already open at runtime, but this Friend still carries an
+							// unconfirmed local Put/Delete from before a restart (INTEGRATION-TEST-NOTES.md
+							// section 58/59). By construction, vcardsFetched() already filtered out any UID
+							// whose locally-known ETag still matches the server's, so reaching this point at
+							// all means the server's current ETag differs from oldFriend's last-confirmed one
+							// - a genuine concurrent-edit conflict, not an ordinary server-only change. Report
+							// it exactly like a live 412 would, rather than silently applying the server's
+							// version - this is the same check whether it is the first sync after a restart
+							// or an ordinary sync that simply got here before any retry PUT/DELETE did.
+							if (oldFriend->needsPush()) {
+								lInfo() << "[CardDAV] Regular sync found a concurrent server change for ["
+								        << oldFriend->getName()
+								        << "], which still has an unconfirmed local change from before this "
+								           "sync - reporting a conflict instead of applying it";
+								friendList->reportSyncConflict(oldFriend, vcard, vcard->getEtag(),
+								                                oldFriend->getNeedsPushOperation());
+								continue;
+							}
+						}
 
 						newFriend->mStorageId = oldFriend->mStorageId;
 						newFriend->setIncSubscribePolicy(oldFriend->getIncSubscribePolicy());
@@ -852,6 +886,28 @@ void CardDAVContext::vcardsPulled(const list<CardDAVResponse> &vCards) {
 						// conflict. Same treatment: refresh, don't recreate it automatically.
 						if (friendList->refreshPendingConflictIfAny(vcard->getUid(), vcard, vcard->getEtag()))
 							continue;
+						// Same persisted-pending-push reconstruction as the found-by-UID branch above, but
+						// for a Friend that isn't in the normally visible list at all because it's a pending
+						// Delete (see FriendList::setFriends(), INTEGRATION-TEST-NOTES.md section 58/59) -
+						// look it up in the dirty/retry queue instead.
+						{
+							const auto &dirtyFriends = friendList->getDirtyFriendsToUpdate();
+							const auto dirtyIt =
+							    find_if(dirtyFriends.cbegin(), dirtyFriends.cend(), [&](const auto &dirtyFriend) {
+								    shared_ptr<Vcard> dirtyVcard = dirtyFriend->getVcard();
+								    return dirtyVcard && dirtyVcard->getUid() == vcard->getUid();
+							    });
+							if (dirtyIt != dirtyFriends.cend() && (*dirtyIt)->needsPush()) {
+								shared_ptr<Friend> pendingFriend = *dirtyIt;
+								lInfo() << "[CardDAV] Regular sync found a concurrent server change for ["
+								        << pendingFriend->getName()
+								        << "], which still has an unconfirmed local Delete from before this "
+								           "sync - reporting a conflict instead of recreating it";
+								friendList->reportSyncConflict(pendingFriend, vcard, vcard->getEtag(),
+								                                pendingFriend->getNeedsPushOperation());
+								continue;
+							}
+						}
 
 						lInfo() << "[CardDAV] Contact created [" << newFriend->getName() << "] with eTag ["
 						        << (newFriend->getVcard() ? newFriend->getVcard()->getEtag() : "") << "]";
