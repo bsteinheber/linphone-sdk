@@ -471,6 +471,19 @@ LINPHONE_PUBLIC void linphone_friend_list_resolve_sync_conflict(LinphoneFriendLi
                                                                  bool_t use_local_version);
 
 /**
+ * Returns the vCard UIDs of contacts that currently have a pending CardDAV synchronization
+ * conflict (reported through the sync conflict detected callback, not yet resolved via
+ * linphone_friend_list_resolve_sync_conflict() nor deferred/dismissed and later re-detected).
+ * Lets an application find pending conflicts it wasn't around to see the original callback for -
+ * e.g. because a different contact or a different page was shown at the time, or because several
+ * conflicts were reported while it was doing something else - instead of relying solely on that
+ * one-shot callback. Not persisted across a restart; reflects only the current session's state.
+ * @param friend_list #LinphoneFriendList object. @notnil
+ * @return A list of vCard UID strings \bctbx_list{const char *} @maybenil
+ */
+LINPHONE_PUBLIC bctbx_list_t *linphone_friend_list_get_pending_conflict_uids(const LinphoneFriendList *friend_list);
+
+/**
  * Returns the #LinphoneCore object attached to this LinphoneFriendList.
  * @param friend_list #LinphoneFriendList object. @notnil
  * @return a #LinphoneCore object @maybenil

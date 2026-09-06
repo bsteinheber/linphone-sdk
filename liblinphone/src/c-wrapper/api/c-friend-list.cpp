@@ -240,6 +240,14 @@ void linphone_friend_list_resolve_sync_conflict(LinphoneFriendList *list, Linpho
 	FriendList::toCpp(list)->resolveSyncConflict(Friend::getSharedFromThis(lf), !!use_local_version);
 }
 
+bctbx_list_t *linphone_friend_list_get_pending_conflict_uids(const LinphoneFriendList *list) {
+	if (!list) {
+		ms_error("List is null, this is not expected!");
+		return nullptr;
+	}
+	return L_GET_C_LIST_FROM_CPP_LIST(FriendList::toCpp(list)->getPendingConflictUids());
+}
+
 void linphone_friend_list_synchronize_friends_from_server(LinphoneFriendList *list) {
 	if (!list) {
 		ms_error("List is null, this is not expected!");

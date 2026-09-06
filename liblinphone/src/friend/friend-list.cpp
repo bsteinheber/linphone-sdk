@@ -525,6 +525,10 @@ bool FriendList::hasPendingConflict(const std::string &) const {
 	return false;
 }
 
+std::list<std::string> FriendList::getPendingConflictUids() const {
+	return {};
+}
+
 #endif /* VCARD_ENABLED */
 
 void FriendList::updateRevision(const string &revision) {
@@ -1311,6 +1315,12 @@ void FriendList::carddavUpdated(const std::shared_ptr<Friend> &newFriend, const 
 
 bool FriendList::hasPendingConflict(const std::string &vcardUid) const {
 	return !vcardUid.empty() && mPendingConflicts.find(vcardUid) != mPendingConflicts.end();
+}
+
+std::list<std::string> FriendList::getPendingConflictUids() const {
+	std::list<std::string> uids;
+	for (const auto &entry : mPendingConflicts) uids.push_back(entry.first);
+	return uids;
 }
 
 void FriendList::clearPendingConflict(const std::string &vcardUid) {

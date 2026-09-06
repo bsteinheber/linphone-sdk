@@ -139,6 +139,12 @@ public:
 	// Sync conflict resolution (CardDAV PUT/DELETE got HTTP 412 Precondition Failed)
 	void resolveSyncConflict(const std::shared_ptr<Friend> &f, bool useLocalVersion);
 	bool hasPendingConflict(const std::string &vcardUid) const;
+	// Read-only snapshot of the vCard UIDs currently awaiting a conflict decision - lets Desktop
+	// (or any other API consumer) find pending conflicts it wasn't around to see the original
+	// sync_conflict_detected callback for (a different contact/page was open, or several
+	// conflicts arrived at once) instead of relying solely on that one-shot callback. See
+	// INTEGRATION-TEST-NOTES.md section 58/59. Not persisted - same lifetime as mPendingConflicts.
+	std::list<std::string> getPendingConflictUids() const;
 
 	const std::string &getRevision() const {
 		return mRevision;
