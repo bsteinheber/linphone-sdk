@@ -152,6 +152,16 @@ public:
 	// same fallback convention as Friend::getNeedsPushOperation(). See INTEGRATION-TEST-NOTES.md
 	// section 62.4/62.9.
 	LinphoneFriendListSyncConflictOperation getPendingConflictOperation(const std::string &vcardUid) const;
+	// The exact Friend object a pending conflict for this UID was reported for - the same
+	// shared_ptr stored in mPendingConflicts at reportSyncConflict() time, still the one in
+	// mFriendsList. Deliberately NOT implemented via findFriendByRefKey(vcardUid): ref_key is an
+	// unrelated, separately-assigned field (Friend::setRefKey()/mFriendsMapByRefKey) that is not
+	// guaranteed to equal, or even be derived from, the vCard UID for every Friend (e.g. it can be
+	// left empty by a DB round-trip - see INTEGRATION-TEST-NOTES.md section 101) - so looking a
+	// pending conflict's Friend up that way can spuriously fail even though the exact Friend
+	// pointer is right here in mPendingConflicts. Returns null if there is no pending conflict for
+	// this UID, same convention as getPendingConflictOperation()'s defensive default.
+	std::shared_ptr<Friend> getPendingConflictFriend(const std::string &vcardUid) const;
 
 	const std::string &getRevision() const {
 		return mRevision;

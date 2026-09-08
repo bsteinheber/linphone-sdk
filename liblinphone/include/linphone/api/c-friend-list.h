@@ -500,6 +500,23 @@ LINPHONE_PUBLIC LinphoneFriendListSyncConflictOperation
 linphone_friend_list_get_pending_conflict_operation(const LinphoneFriendList *friend_list, const char *vcard_uid);
 
 /**
+ * Returns the #LinphoneFriend a pending synchronization conflict for a given vCard UID was
+ * reported for - use together with linphone_friend_list_get_pending_conflict_uids() to resolve a
+ * UID it already reported as pending to the actual contact, e.g. to show it in a conflict
+ * resolution dialog. Deliberately not the same as
+ * linphone_friend_list_find_friend_by_ref_key(): a #LinphoneFriend's ref_key is an unrelated,
+ * separately-assigned field that is not guaranteed to equal, or even be derived from, its vCard
+ * UID, so that lookup can fail to find a contact this function still resolves correctly.
+ * @param friend_list #LinphoneFriendList object. @notnil
+ * @param vcard_uid The vCard UID to look up, as returned by
+ * linphone_friend_list_get_pending_conflict_uids(). @notnil
+ * @return The #LinphoneFriend the pending conflict was reported for, or NULL if there is no
+ * pending conflict for this UID. @maybenil
+ */
+LINPHONE_PUBLIC LinphoneFriend *linphone_friend_list_get_pending_conflict_friend(const LinphoneFriendList *friend_list,
+                                                                                 const char *vcard_uid);
+
+/**
  * Returns the #LinphoneCore object attached to this LinphoneFriendList.
  * @param friend_list #LinphoneFriendList object. @notnil
  * @return a #LinphoneCore object @maybenil

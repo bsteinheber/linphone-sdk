@@ -1333,6 +1333,12 @@ LinphoneFriendListSyncConflictOperation FriendList::getPendingConflictOperation(
 	return it->second.operation;
 }
 
+std::shared_ptr<Friend> FriendList::getPendingConflictFriend(const std::string &vcardUid) const {
+	auto it = mPendingConflicts.find(vcardUid);
+	if (it == mPendingConflicts.end()) return nullptr;
+	return it->second.localFriend;
+}
+
 void FriendList::clearPendingConflict(const std::string &vcardUid) {
 	if (!vcardUid.empty()) mPendingConflicts.erase(vcardUid);
 }

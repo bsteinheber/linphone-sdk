@@ -257,6 +257,16 @@ linphone_friend_list_get_pending_conflict_operation(const LinphoneFriendList *li
 	return FriendList::toCpp(list)->getPendingConflictOperation(L_C_TO_STRING(vcard_uid));
 }
 
+LinphoneFriend *linphone_friend_list_get_pending_conflict_friend(const LinphoneFriendList *list,
+                                                                 const char *vcard_uid) {
+	if (!list) {
+		ms_error("List is null, this is not expected!");
+		return nullptr;
+	}
+	std::shared_ptr<Friend> lf = FriendList::toCpp(list)->getPendingConflictFriend(L_C_TO_STRING(vcard_uid));
+	return lf ? lf->toC() : nullptr;
+}
+
 void linphone_friend_list_synchronize_friends_from_server(LinphoneFriendList *list) {
 	if (!list) {
 		ms_error("List is null, this is not expected!");
