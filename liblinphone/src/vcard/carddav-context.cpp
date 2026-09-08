@@ -552,6 +552,14 @@ void CardDAVContext::processQueryResponse(shared_ptr<CardDAVQuery> query, const 
 					// in Friend::done()/FriendList::deleteFriend() is resolved. See
 					// INTEGRATION-TEST-NOTES.md section 58/59.
 					f->clearNeedsPush();
+					// Notify that this specific Friend's push is done, with no conflict - the
+					// counterpart to reportSyncConflict() above for the non-conflict outcome (see
+					// INTEGRATION-TEST-NOTES.md section 103). A UI-side "awaiting this contact's
+					// save outcome" state has a precise, per-contact signal to end on, instead of
+					// only the FriendList-wide sync_status_changed (which does not identify which
+					// contact's push it refers to, and races the async 412 the same way saved()
+					// does client-side).
+					if (friendList) friendList->notifyContactPushSucceeded(f);
 
 					string etag = response.getHeaderValue("ETag");
 					if (!etag.empty()) {

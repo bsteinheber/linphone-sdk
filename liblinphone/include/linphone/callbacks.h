@@ -900,6 +900,20 @@ typedef void (*LinphoneFriendListCbsSyncConflictDetectedCb)(LinphoneFriendList *
                                                              LinphoneFriendListSyncConflictOperation operation);
 
 /**
+ * Callback used to notify that a CardDAV PUT for this contact - triggered by a local edit -
+ * completed successfully (2xx), with no conflict (the counterpart to
+ * #LinphoneFriendListCbsSyncConflictDetectedCb above). Not fired for a plain regular sync pull
+ * that found nothing to push, only for an actual local-edit push having been confirmed by the
+ * server. Lets a UI that is waiting to find out whether a specific save it just made turned into
+ * a conflict know precisely, per contact, when that wait is over without one - see
+ * INTEGRATION-TEST-NOTES.md section 103.
+ * @param friend_list The #LinphoneFriendList object the contact belongs to @notnil
+ * @param linphone_friend The #LinphoneFriend whose push just succeeded @notnil
+ **/
+typedef void (*LinphoneFriendListCbsContactPushSucceededCb)(LinphoneFriendList *friend_list,
+                                                             LinphoneFriend *linphone_friend);
+
+/**
  * Callback used to notify a list with all friends that have received presence information.
  * @param friend_list The #LinphoneFriendList object for which the status has changed @notnil
  * @param friends A \bctbx_list{LinphoneFriend} of the relevant friends @notnil

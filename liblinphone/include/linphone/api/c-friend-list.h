@@ -402,6 +402,23 @@ LINPHONE_PUBLIC void linphone_friend_list_cbs_set_sync_conflict_detected(Linphon
                                                                          LinphoneFriendListCbsSyncConflictDetectedCb cb);
 
 /**
+ * Get the contact push succeeded callback.
+ * @param cbs #LinphoneFriendListCbs object. @notnil
+ * @return The current contact push succeeded callback.
+ **/
+LINPHONE_PUBLIC LinphoneFriendListCbsContactPushSucceededCb
+linphone_friend_list_cbs_get_contact_push_succeeded(const LinphoneFriendListCbs *cbs);
+
+/**
+ * Set the contact push succeeded callback.
+ * @param cbs #LinphoneFriendListCbs object. @notnil
+ * @param cb The contact push succeeded callback to be used.
+ **/
+LINPHONE_PUBLIC void
+linphone_friend_list_cbs_set_contact_push_succeeded(LinphoneFriendListCbs *cbs,
+                                                    LinphoneFriendListCbsContactPushSucceededCb cb);
+
+/**
  * Get the presence received callback.
  * @param cbs #LinphoneFriendListCbs object. @notnil
  * @return The current presence received callback.

@@ -126,6 +126,16 @@ void linphone_friend_list_cbs_set_sync_conflict_detected(LinphoneFriendListCbs *
 	FriendListCbs::toCpp(cbs)->setSyncConflictDetected(cb);
 }
 
+LinphoneFriendListCbsContactPushSucceededCb
+linphone_friend_list_cbs_get_contact_push_succeeded(const LinphoneFriendListCbs *cbs) {
+	return FriendListCbs::toCpp(cbs)->getContactPushSucceeded();
+}
+
+void linphone_friend_list_cbs_set_contact_push_succeeded(LinphoneFriendListCbs *cbs,
+                                                         LinphoneFriendListCbsContactPushSucceededCb cb) {
+	FriendListCbs::toCpp(cbs)->setContactPushSucceeded(cb);
+}
+
 LinphoneFriendListCbsPresenceReceivedCb
 linphone_friend_list_cbs_get_presence_received(const LinphoneFriendListCbs *cbs) {
 	return FriendListCbs::toCpp(cbs)->getPresenceReceived();

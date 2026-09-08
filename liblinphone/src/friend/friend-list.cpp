@@ -1380,6 +1380,11 @@ void FriendList::reportSyncConflict(const std::shared_ptr<Friend> &f,
 	                                  f->toC(), operation);
 }
 
+void FriendList::notifyContactPushSucceeded(const std::shared_ptr<Friend> &f) {
+	if (!f) return;
+	LINPHONE_HYBRID_OBJECT_INVOKE_CBS(FriendList, this, linphone_friend_list_cbs_get_contact_push_succeeded, f->toC());
+}
+
 void FriendList::resolveSyncConflict(const std::shared_ptr<Friend> &f, bool useLocalVersion) {
 	if (!f) return;
 	std::shared_ptr<Vcard> localVcard = f->getVcard();
@@ -1501,6 +1506,10 @@ LinphoneFriendListCbsSyncConflictDetectedCb FriendListCbs::getSyncConflictDetect
 	return mSyncConflictDetectedCb;
 }
 
+LinphoneFriendListCbsContactPushSucceededCb FriendListCbs::getContactPushSucceeded() const {
+	return mContactPushSucceededCb;
+}
+
 void FriendListCbs::setContactCreated(LinphoneFriendListCbsContactCreatedCb cb) {
 	mContactCreatedCb = cb;
 }
@@ -1527,6 +1536,10 @@ void FriendListCbs::setSyncStatusChanged(LinphoneFriendListCbsSyncStateChangedCb
 
 void FriendListCbs::setSyncConflictDetected(LinphoneFriendListCbsSyncConflictDetectedCb cb) {
 	mSyncConflictDetectedCb = cb;
+}
+
+void FriendListCbs::setContactPushSucceeded(LinphoneFriendListCbsContactPushSucceededCb cb) {
+	mContactPushSucceededCb = cb;
 }
 
 LINPHONE_END_NAMESPACE

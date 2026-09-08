@@ -237,6 +237,12 @@ private:
 	bool refreshPendingConflictIfAny(const std::string &vcardUid,
 	                                 const std::shared_ptr<Vcard> &serverVcard,
 	                                 const std::string &serverEtag);
+	// Fires contact_push_succeeded (INTEGRATION-TEST-NOTES.md section 103) - the counterpart to
+	// reportSyncConflict() above for the non-conflict outcome. Called by CardDAVContext right
+	// after a PUT for this Friend is confirmed successful (2xx). Does not touch
+	// mPendingConflicts/needsPush itself - purely a notification, same "no new bookkeeping"
+	// principle as getPendingConflictUids().
+	void notifyContactPushSucceeded(const std::shared_ptr<Friend> &f);
 #endif
 
 	std::shared_ptr<Event> mEvent;
@@ -277,6 +283,7 @@ public:
 	LinphoneFriendListCbsNewSipAddressDiscoveredCb getNewlyDiscoveredSipAddress() const;
 	LinphoneFriendListCbsSyncStateChangedCb getSyncStatusChanged() const;
 	LinphoneFriendListCbsSyncConflictDetectedCb getSyncConflictDetected() const;
+	LinphoneFriendListCbsContactPushSucceededCb getContactPushSucceeded() const;
 
 	// Setters
 	void setContactCreated(LinphoneFriendListCbsContactCreatedCb cb);
@@ -286,6 +293,7 @@ public:
 	void setNewlyDiscoveredSipAddress(LinphoneFriendListCbsNewSipAddressDiscoveredCb cb);
 	void setSyncStatusChanged(LinphoneFriendListCbsSyncStateChangedCb cb);
 	void setSyncConflictDetected(LinphoneFriendListCbsSyncConflictDetectedCb cb);
+	void setContactPushSucceeded(LinphoneFriendListCbsContactPushSucceededCb cb);
 
 private:
 	LinphoneFriendListCbsContactCreatedCb mContactCreatedCb = nullptr;
@@ -295,6 +303,7 @@ private:
 	LinphoneFriendListCbsNewSipAddressDiscoveredCb mNewSipAddressDiscoveredCb = nullptr;
 	LinphoneFriendListCbsSyncStateChangedCb mSyncStatusChangedCb = nullptr;
 	LinphoneFriendListCbsSyncConflictDetectedCb mSyncConflictDetectedCb = nullptr;
+	LinphoneFriendListCbsContactPushSucceededCb mContactPushSucceededCb = nullptr;
 };
 
 LINPHONE_END_NAMESPACE
